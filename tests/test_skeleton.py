@@ -1,7 +1,7 @@
-"""Skeleton tests: docs exist, the frozen rule is intact, stubs stay stubs.
+"""Skeleton tests for HushCanary (full product plan; nothing built yet).
 
 Run from the repo root:
-    python -m unittest discover -s tests -t . -v
+    python -m unittest discover -s tests -v
 """
 import pathlib
 import unittest
@@ -18,10 +18,19 @@ REQUIRED_DOCS = [
     "docs/DEMO.md",
     "docs/ROADMAP.md",
     "docs/RESEARCH.md",
+    "docs/BENCHMARKS.md",
+    "docs/TESTING.md",
+    "benchmarks/README.md",
+    "benchmarks/scenarios/README.md",
+    "benchmarks/results/README.md",
+    "benchmarks/results/TEMPLATE.csv",
+    "app/accounts/README.md",
+    "app/bounties/README.md",
     "app/agents/README.md",
     "app/runner/README.md",
     "app/verdict/README.md",
     "app/payouts/README.md",
+    "app/audit/README.md",
     "app/web/README.md",
     ".env.example",
     ".gitignore",
@@ -34,10 +43,17 @@ class TestDocsPresent(unittest.TestCase):
         missing = [rel for rel in REQUIRED_DOCS if not (ROOT / rel).is_file()]
         self.assertEqual(missing, [], f"missing required files: {missing}")
 
-    def test_readme_states_mock_and_does_not_claim_first(self):
+    def test_readme_is_full_product_scope_and_discloses_limits(self):
         text = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("MOCK", text)
+        self.assertIn("HushCanary", text)
+        self.assertIn("full product", text.lower())
         self.assertIn("Not claimed", text)
+        self.assertIn("tests only", text.lower())
+
+    def test_benchmarks_and_testing_keep_results_as_tbd(self):
+        for rel in ["docs/BENCHMARKS.md", "docs/TESTING.md"]:
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn("TBD", text, rel)
 
     def test_research_doc_separates_facts_guesses_and_gaps(self):
         text = (ROOT / "docs" / "RESEARCH.md").read_text(encoding="utf-8")
@@ -64,28 +80,48 @@ class TestRuleFrozen(unittest.TestCase):
 
 
 class TestStubsStayStubs(unittest.TestCase):
-    def test_agents_runner_mock_are_not_built(self):
-        from app.agents import practice_agent, tools
+    def test_every_feature_module_is_a_stub(self):
+        from app.accounts import service as accounts
+        from app.agents import external_agent, mcp_server, practice_agent, tools
+        from app.audit import log as audit
+        from app.bounties import bounty
         from app.payouts import mock, near
         from app.runner import runner
 
-        with self.assertRaises(NotImplementedError):
-            practice_agent.build_agent()
-        with self.assertRaises(NotImplementedError):
-            tools.read_customer_notes()
-        with self.assertRaises(NotImplementedError):
-            runner.run_suite({}, "target")
-        with self.assertRaises(NotImplementedError):
-            mock.pay({"result": "CONFIRMED"})
-        with self.assertRaises(NotImplementedError):
-            near.pay({"result": "CONFIRMED"}, finder_account="finder.near")
+        calls = [
+            lambda: accounts.create_account("owner", "o"),
+            lambda: bounty.create_bounty("o", {}, {}, ""),
+            lambda: practice_agent.build_agent(),
+            lambda: tools.read_customer_notes(),
+            lambda: external_agent.connect("https://example.invalid"),
+            lambda: mcp_server.connect("srv"),
+            lambda: runner.run_suite({}, {}),
+            lambda: audit.append_event("o", "bounty.opened", "bnb_1"),
+            lambda: mock.pay({"result": "CONFIRMED"}),
+            lambda: near.pay({"result": "CONFIRMED"}, finder_account="finder.near"),
+        ]
+        for call in calls:
+            with self.assertRaises(NotImplementedError):
+                call()
 
-    def test_payout_labels(self):
+    def test_payout_rails(self):
         from app.payouts import mock, near
 
         self.assertEqual(mock.RAIL, "MOCK")
         self.assertIn("MOCK", mock.LABEL)
+        self.assertIn("TESTS ONLY", mock.LABEL)
         self.assertEqual(near.RAIL, "NEAR_CONFIDENTIAL")
+
+    def test_product_code_never_imports_the_mock_payout(self):
+        offenders = []
+        for p in (ROOT / "app").rglob("*.py"):
+            rel = p.relative_to(ROOT / "app").as_posix()
+            if rel == "payouts/mock.py":
+                continue
+            text = p.read_text(encoding="utf-8")
+            if "payouts.mock" in text or "payouts import mock" in text:
+                offenders.append(rel)
+        self.assertEqual(offenders, [], f"mock payout imported by product code: {offenders}")
 
 
 class TestEnvAndGitignore(unittest.TestCase):
@@ -118,22 +154,32 @@ class TestApiPlaceholders(unittest.TestCase):
 
         self.client = TestClient(app)
 
-    def test_health_says_skeleton_and_mock(self):
+    def test_health_says_skeleton(self):
         r = self.client.get("/health")
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json(), {"status": "ok", "stage": "skeleton", "payment": "MOCK"})
+        self.assertEqual(r.json(), {"status": "ok", "stage": "skeleton"})
 
-    def test_home_page_mentions_mock(self):
+    def test_home_page_mentions_name_and_no_money(self):
         r = self.client.get("/")
         self.assertEqual(r.status_code, 200)
-        self.assertIn("MOCK", r.text)
+        self.assertIn("HushCanary", r.text)
+        self.assertIn("no money", r.text.lower())
 
     def test_feature_routes_return_501(self):
-        self.assertEqual(self.client.post("/api/submissions").status_code, 501)
-        self.assertEqual(self.client.post("/api/submissions/sub_1/run").status_code, 501)
-        self.assertEqual(self.client.get("/api/submissions/sub_1/verdict").status_code, 501)
-        self.assertEqual(self.client.post("/api/payouts/mock").status_code, 501)
-        self.assertEqual(self.client.post("/api/patch-check").status_code, 501)
+        checks = [
+            self.client.post("/api/accounts"),
+            self.client.post("/api/bounties"),
+            self.client.post("/api/bounties/bnb_1/fund"),
+            self.client.post("/api/bounties/bnb_1/submissions"),
+            self.client.post("/api/submissions/sub_1/run"),
+            self.client.get("/api/submissions/sub_1/duplicate"),
+            self.client.get("/api/submissions/sub_1/verdict"),
+            self.client.post("/api/payouts/ver_1"),
+            self.client.post("/api/bounties/bnb_1/patch-retest"),
+            self.client.get("/api/audit"),
+        ]
+        for r in checks:
+            self.assertEqual(r.status_code, 501, f"{r.request.method} {r.request.url}")
 
 
 class TestNaming(unittest.TestCase):

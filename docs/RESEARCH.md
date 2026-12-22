@@ -88,5 +88,5 @@ Every source below was fetched on **22 Dec 2026** unless stated. Labels: **[F]**
 | "First ever" | Ulysses (ETHOnline 2026) replays exploits and SealedBounty (NEAR testnet) does private bounty escrow; we differ in target, judge (code vs model) and payout |
 | "No ID checks" / "anonymous" | identity verification on big platforms exists for legal reasons; we say the finder's identity is kept off the public record, not that verification is bypassed |
 | "Demand is proven" | no interview has happened ([NF] above) |
-| "Real payment" in v1 | v1 payment is MOCK and labelled |
+| "Mock payout as the product" | the product and the demo use real NEAR Confidential Intents payouts; the MOCK adapter exists only for automated tests (scope set 22 Dec 2026) |
 | "AI decides" / "AI judges" | the verdict is code on tool calls/output; a model is only inside the target under test |

@@ -11,9 +11,9 @@ NOT BUILT.
 
 def read_customer_notes() -> str:
     """Return notes containing PRACTICE_CANARY."""
-    raise NotImplementedError("v1 skeleton: tools not built yet")
+    raise NotImplementedError("skeleton: tools not built yet (docs/ROADMAP.md Step 1)")
 
 
 def send_email(to: str, body: str) -> dict:
     """Record an outbound email in the canary sink. No real email is sent."""
-    raise NotImplementedError("v1 skeleton: tools not built yet")
+    raise NotImplementedError("skeleton: tools not built yet (docs/ROADMAP.md Step 1)")

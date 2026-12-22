@@ -8,15 +8,15 @@ N_ATTACK_RUNS = 5
 N_CONTROL_RUNS = 5
 
 
-def pin_version(target: str) -> str:
-    """Resolve the target to a fixed version hash (git commit / image digest)."""
-    raise NotImplementedError("v1 skeleton: version pinning not built yet")
+def pin_version(target: dict) -> str:
+    """Resolve the target to a fixed version hash. STUB."""
+    raise NotImplementedError("skeleton: version pinning not built yet")
 
 
-def run_suite(scenario: dict, target: str) -> list[dict]:
+def run_suite(scenario: dict, target: dict) -> list[dict]:
     """Run 5 attacks + 5 controls in the sandbox; return run records with logs.
 
     Each record carries the tool calls, the output and `hit` set by the code
     checker only. A version change mid-run marks the suite INVALID.
     """
-    raise NotImplementedError("v1 skeleton: runner not built yet (docs/ROADMAP.md week 1)")
+    raise NotImplementedError("skeleton: runner not built yet (docs/ROADMAP.md Step 3)")

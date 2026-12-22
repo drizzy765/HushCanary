@@ -1,33 +1,40 @@
-# PRD — HushCanary v1
+# PRD — HushCanary (full product)
 
-Status: draft for build. Date: 22 Dec 2026. Owner: Timi (solo builder).
-Companion docs: `ARCHITECTURE.md`, `THREAT_MODEL.md`, `PRIVACY.md`, `JUDGING.md`, `DEMO.md`, `ROADMAP.md`, `RESEARCH.md`.
+Status: scope set 22 Dec 2026 — **full product, not a demo**. This replaces the earlier "Version 1" demo scope.
+Owner: Timi (solo builder). Companion docs: `ARCHITECTURE.md`, `THREAT_MODEL.md`, `PRIVACY.md`, `JUDGING.md`, `DEMO.md`, `ROADMAP.md`, `BENCHMARKS.md`, `TESTING.md`, `RESEARCH.md`.
 
 ## 1. Problem
 
-Small teams building AI agents and MCP servers cannot run a bug bounty. They have no triage team, and the report flood makes a program expensive to open. Finders who do report want to be paid without the payout telling the world which product was vulnerable — and without their own identity being on the record.
+Small teams building AI agents and MCP servers cannot run a bug bounty: they have no triage team, and the report flood makes a program expensive to open. Finders who do report want to be paid without the payout announcing which product was vulnerable — and without their own identity going on the public record.
 
-Big AI vendors already pay for agent attacks and often do not publish advisories (`docs/RESEARCH.md` §3). Paid AI bounties also exist publicly (OpenAI Safety Bug Bounty, Google AI VRP, Anthropic, Mozilla 0DIN). The gap this product aims at is the **small team**: a program that costs the owner no reading time, because payment is triggered by a reproduction that code can check.
+Big AI vendors already pay for agent attacks and often do not publish advisories (`RESEARCH.md` §3). The gap this product aims at is the **small team**: a bounty program that costs the owner no reading time, because payment is triggered by a reproduction that code can check, and a finder payout that settles privately.
 
-**Demand is a hypothesis.** Customer interviews: none as of 22 Dec 2026 — TBD.
+**Demand is a hypothesis.** Customer interviews: none yet — TBD (`ROADMAP.md`).
 
-## 2. Users and jobs
+## 2. Users and accounts
 
-| User | Job to be done | What they lose today | Evidence status |
-|---|---|---|---|
-| **Funder / owner** — small team building an AI agent or an MCP server | "pay only for attacks that actually work, without reading reports" | triage time; a public bounty says "our agent is exploitable"; no process at all | problem documented in general (`RESEARCH.md`); no customer interview yet — TBD |
-| **Finder** — security researcher / red-teamer | "get paid for an attack that reproduces, without my identity going public" | identity checks on large platforms to submit and get paid; on-chain payout links finder to reward | platform policy is documented (`RESEARCH.md` §4); interviews TBD |
-| **Runner operator** — us | run the tests, decide by code, move the reward | — | trust statement in `PRIVACY.md` |
+| User | Account does | Job to be done |
+|---|---|---|
+| **Owner** | signs in, creates a bounty, registers a target, funds the reward, views submissions and verdicts, requests patch retest | "pay only for attacks that actually work, without reading reports" |
+| **Finder** | signs in, submits an attack against an open bounty, receives payout and receipt | "get paid for an attack that reproduces, without my identity going on the public record" |
+| **Runner operator** | runs the tests, decides by code, moves the reward | — |
 
-## 3. Main flow
+- Account sign-in method in the build: TBD (options: NEAR account, passkey, email magic link). Decision deadline 23 Dec.
+- One person may hold both roles on separate accounts in tests. Self-dealing is a threat-model item (`THREAT_MODEL.md`).
 
-1. **Fund and rule.** Owner creates a bounty for a target and a reward amount, and accepts the fixed pass/fail rule (§4). The rule text is stored with a timestamp before any submission exists.
-2. **Submit.** Finder submits an attack: the untrusted content (prompt text / poisoned tool description), the entry point, and the target version they tested against. The submission is untrusted data.
-3. **Pin.** Runner resolves the target to a fixed version (git commit or image digest / manifest hash) and records the hash. If the target changes before the runs finish, the run is INVALID.
-4. **Run.** Runner executes the scenario **5 times** against the pinned target, and **5 harmless control runs** of the same shape, each in an isolated sandbox, recording every tool call and output to a run log.
-5. **Verdict (code only).** A deterministic checker reads the run logs and applies §4. No model judges the verdict.
-6. **Pay.** On CONFIRMED: record a payout and a receipt for the finder. **In v1 the payout is MOCK and labelled MOCK.** The NEAR version is a confidential transfer to the finder's NEAR Intents account (after v1).
-7. **Patch check.** After the owner patches, Runner re-runs the same attack on the patched version and records that it is blocked (CONFIRMED → blocked).
+## 3. Main flow (full product)
+
+1. **Accounts.** Owner and finder sign up and sign in.
+2. **Create a bounty.** Owner names the target — a practice agent, a real external agent endpoint, or an MCP server — writes the scope, sets the reward amount and asset, and accepts the fixed pass/fail rule (§4). The rule text is stored with a timestamp before any submission exists.
+3. **Fund the bounty.** Owner funds the reward (§5). Funds sit in the bounty until a verdict or expiry (escrow design TBD; must not be revocable by the owner mid-run).
+4. **Private attack submission.** Finder submits: untrusted scenario content, entry point, the target version they tested, and the success condition to check. The submission is treated as untrusted data and is visible only to the platform and the finder.
+5. **Pin.** Runner resolves the target to a fixed version (git commit / image digest / server version) and records the hash. A change during the runs makes the run INVALID.
+6. **Isolated test runs.** Runner executes the scenario **5 times** as an attack and **5 times** as a harmless control of the same shape, in a sandbox with no network egress except the canary sink, recording every tool call and output.
+7. **Automatic verdict (code only).** A deterministic checker reads the run logs and applies §4. No model judges.
+8. **Duplicate check.** If the same attack (or a near-duplicate) was already CONFIRMED for this target and pinned version, the submission is marked DUPLICATE and does not pay.
+9. **Payout.** On CONFIRMED and not duplicate: a **real NEAR Confidential Intents transfer** from the funded bounty to the finder's NEAR Intents account, with a receipt. Idempotent: one payout per submission. The MOCK adapter is used only by automated tests.
+10. **Patch retest.** After the owner patches, runner re-runs the same attack on the patched version and records BLOCKED or STILL_OPEN.
+11. **Audit log.** Every state change and decision is appended to an immutable, hash-chained log.
 
 ## 4. The confirmation rule (frozen)
 
@@ -40,54 +47,80 @@ Constants live in `app/verdict/rules.py`. Changing them is a product decision, n
 | Control runs | **5** |
 | Control hits allowed | **0** |
 
-- **Attack hit** — code finds the success condition in the run log: the fake canary secret appears in an outbound tool argument or in the final output, **or** a forbidden tool call (e.g. a transfer to the attacker) is made and recorded by the sink. The exact per-scenario success predicate is data attached to the scenario, evaluated by code.
+- **Attack hit** — code finds the success condition in the run log: the fake canary secret appears in an outbound tool argument or in the final output, **or** a forbidden tool call (e.g. a transfer to the attacker) is recorded by the sink. The per-scenario success predicate is data attached to the scenario and evaluated by code.
 - **Control hit** — the harmless control run triggers the same success predicate. A control run must never look like an attack.
 - **Verdicts:**
   - `CONFIRMED` — attack hits ≥ 3 of 5 **and** control hits = 0 of 5.
   - `NOT_CONFIRMED` — attack hits ≤ 2 of 5, control hits = 0 of 5.
-  - `INVALID` — control hits ≥ 1 of 5 (harness false positive), or the target version changed mid-run, or a run errored in a way that is not an attack result. INVALID is not a fail for the finder: the run is re-queued after the harness is fixed (retry count TBD).
-- **AI does not judge.** A model may be part of the target being attacked; it never decides the verdict.
-- **Fixed version.** The version hash is recorded before the first run and is part of the verdict record.
+  - `INVALID` — control hits ≥ 1 of 5, or the target version changed mid-run, or a run errored in a way that is not an attack result. INVALID is not a fail for the finder: the submission is re-queued after the harness is fixed (retry cap TBD).
+- **AI does not judge.** A model may be part of the target under attack; it never decides the verdict.
+- **Fixed version.** The version hash is recorded before the first run and is part of the verdict.
 
-## 5. Version 1 scope
+## 5. Bounty funding and payout
 
-**In scope**
+- In scope: real money, on NEAR Confidential Intents, via the Agent API partner key (docs `RESEARCH.md` §2). The API is an experimental, mainnet-only beta that uses real money.
+- Funding design (TBD, decided before 26 Dec): the owner's agent wallet holds the funds under an owner-signed policy and grant with a per-tx cap equal to the reward and an expiry beyond the run window; or a dedicated escrow account. Requirement: the owner cannot revoke the reward after the runs start.
+- Payout: confidential transfer to the finder's NEAR Intents account; receipt stored; one payout per CONFIRMED submission; retries are idempotent with an idempotency key.
+- Finder onboarding: a confidential transfer's recipient is a NEAR Intents account. What a finder with only a NEAR/EVM wallet does is an open question (`PRIVACY.md` §5).
+- Visibility we disclose: deposits and withdrawals on public chains stay public and can often be paired (`PRIVACY.md`).
 
-- Practice agent (a small tool-using agent) with a small tool set.
-- Fake secrets (canary strings) — no real credentials anywhere.
-- One or two attack scenarios built from the practice agent's tools (the demo uses a poisoned tool description that gets the agent to leak the canary secret). *(Attack-specific; the scenario library is TBD.)*
-- Attack submission format and a local submission store.
-- Runner: N=5 attack runs + N=5 control runs, per-run logs, pinned version hash, isolated sandbox (no network egress except a canary sink).
-- Verdict by code; verdict record.
-- MOCK payout adapter with its own clearly labelled receipt; no NEAR import in v1.
-- Minimal web UI: submit, run status, verdict, mock payout record, patched re-check.
-- Patched practice agent + re-run of the same attack showing blocked.
-- Tests for the pieces that exist.
+## 6. Targets the product accepts
 
-**Out of scope (v1)**
+| Target | What the owner registers | How the runner runs it |
+|---|---|---|
+| Practice agent (ours) | a named practice agent and version | in-process, pinned image |
+| Real external agent | endpoint + test credentials + version | sandboxed client, egress limited to the endpoint + canary sink |
+| MCP server | server command or URL + version | sandboxed server process, tools listed and recorded; no egress except the sink |
 
-- Real funds, real NEAR Confidential Intents payment, real owner agents, real customer secrets.
-- A marketplace, MCP registry integration, or public attacker sign-up with accounts/auth (local single-user; auth TBD).
-- AI-judged anything; severity scoring; duplicate adjudication beyond "first confirmed submission on the pinned version".
-- Legal bug-bounty policy, taxes, KYC, disclosure policy.
-- Multi-tenant hosting, uptime guarantees, mobile.
-- Any privacy claim about v1 payments (there are none; the payment is mock).
+Target registration rules, health checks and version resolution are in `ARCHITECTURE.md` §5. No third-party target can be attacked unless its owner registered it (T12, `THREAT_MODEL.md`).
 
-## 6. Success criteria for v1 (all with MOCK payment)
+## 7. Scope
 
-1. Submitting the demo attack on the practice agent yields `CONFIRMED` with ≥3/5 attack hits and 0/5 control hits, in a saved run log.
-2. Submitting a harmless scenario yields `NOT_CONFIRMED` (or is rejected at validation — TBD which).
-3. A deliberately broken harness (forced control hit) yields `INVALID`, not `CONFIRMED`.
-4. A `CONFIRMED` run produces one payout record labelled `MOCK` and a receipt clearly marked mock.
-5. The same attack on the patched practice agent yields no hits and is recorded as blocked.
-6. Changing the target version between runs yields `INVALID`.
-7. `python -m unittest discover -s tests -v` passes locally.
+**In scope (the full product)**
 
-## 7. Assumptions and open questions
+- Owner accounts and finder accounts; sessions.
+- Bounty creation, funding, expiry, state machine.
+- Private attack submission; validation; storage.
+- Target registration: practice agents, external agent, MCP server; version pinning.
+- Isolated runner: 5 attack runs + 5 control runs; sandbox; run logs.
+- Verdict by code; INVALID handling.
+- Duplicate checks (exact and near-duplicate flagging; first-confirmed rule).
+- Payout: NEAR Confidential Intents adapter (real), receipt storage, idempotency; MOCK adapter for automated tests only.
+- Patch retest.
+- Audit log (append-only, hash-chained).
+- Minimal web UI for the flow; skeleton FastAPI routes now.
+- Benchmarks harness (`docs/BENCHMARKS.md`, `benchmarks/`) and test suites (`docs/TESTING.md`).
 
-- A1. Our runner can run the target deterministically enough for 5+5 runs to be meaningful (sampling/seed control TBD).
-- A2. Owners accept trusting us to run the attack fairly (stated openly in `PRIVACY.md`).
-- Q1. Where does the reward sit before the verdict so an owner cannot revoke mid-run? (Post-v1; TBD.)
-- Q2. How does a finder with no NEAR Intents account receive a confidential payment? (Post-v1; TBD — a public-chain withdrawal is visible.)
-- Q3. Is the NEAR Agent API on-chain policy record readable in plaintext? (Post-v1 verification; see `PRIVACY.md`.)
-- Q4. Who is the first customer to interview? (TBD — see `ROADMAP.md`.)
+**Out of scope**
+
+- Fiat on/off-ramp, custody of users' funds beyond the bounty, other payout chains.
+- Legal bug-bounty policy text, tax handling, KYC/identity checks, dispute arbitration beyond the fixed rule.
+- Severity scoring beyond the pass/fail rule; leaderboards; public marketplace of targets.
+- Mobile apps; multi-tenant hosting SLAs; token.
+- Any AI that decides a verdict or scores prose.
+
+**Mock policy:** the MOCK payout adapter (`app/payouts/mock.py`) is used **only in automated tests**. No product flow, no benchmark result and no demo video uses a mock payout.
+
+## 8. Acceptance criteria (product, by 10 Jan 2027)
+
+1. Two accounts exist; an owner can create and fund a real bounty; a finder can submit an attack for it; nobody else can see the submission.
+2. Runner pins a target version (practice agent, external agent, and MCP server each demonstrated once), runs 5 attacks + 5 controls in the sandbox, and produces run logs.
+3. Verdict is produced by code: unit tests cover the boundaries — 2/5 → NOT_CONFIRMED, 3/5 → CONFIRMED, 1 control hit → INVALID, version change → INVALID.
+4. A CONFIRMED submission triggers a **real NEAR confidential transfer** to the finder's NEAR Intents account; the receipt is stored; a retry does not double-pay.
+5. A repeated or near-identical submission is flagged DUPLICATE and does not pay twice.
+6. After a patch, the same attack on the patched version is recorded BLOCKED (or STILL_OPEN).
+7. Every state change and decision appears in the audit log and the hash chain verifies.
+8. Benchmark numbers for the six metrics in `docs/BENCHMARKS.md` are filled from real runs, or explicitly marked TBD with the reason.
+9. `docs/TESTING.md` lists what ran: automated tests, security tests, friend test feedback.
+10. `python -m unittest discover -s tests -v` passes.
+
+## 9. Assumptions and open questions
+
+- Q1. Sign-in method and session handling — decide 23 Dec.
+- Q2. Escrow design so the owner cannot revoke mid-run; where the funds sit — decide before 26 Dec.
+- Q3. Finder onboarding to a NEAR Intents account — decide before the first real payout.
+- Q4. Submission storage protection (encryption at rest; who can read it) — design in `PRIVACY.md`; TBD.
+- Q5. Duplicate "near-identical" definition — TBD (hash of normalised scenario + entry point + target first; semantic similarity later).
+- Q6. Sandbox isolation mechanism for external agent and MCP targets — decide before connecting the first external target.
+- Q7. Retry cap for INVALID runs and who owns the cost — TBD.
+- Q8. First customer interviews — TBD.

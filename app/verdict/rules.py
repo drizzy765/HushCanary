@@ -35,4 +35,4 @@ def decide(
     NOT BUILT. When implemented it must stay pure: no I/O, no model calls,
     no reading of scenario prose for intent.
     """
-    raise NotImplementedError("v1 skeleton: verdict logic not built yet (docs/PRD.md section 4)")
+    raise NotImplementedError("skeleton: verdict logic not built yet (docs/PRD.md section 4)")

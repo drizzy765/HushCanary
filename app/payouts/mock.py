@@ -1,14 +1,14 @@
-"""MOCK payout adapter — the only payout in v1. STUB.
+"""MOCK payout adapter — automated tests only. STUB.
 
-Writes a fake payout record and a receipt that is unmistakably labelled MOCK.
-No chain, no funds, no key. Every surface that shows this record must also show
-"MOCK PAYMENT - NO REAL FUNDS" (docs/DEMO.md, docs/JUDGING.md).
+Produces a fake payout record and a receipt labelled MOCK so automated tests
+can exercise payout logic without moving money. It must never be imported by a
+product route, a benchmark result or the demo (docs/PRD.md section 7).
 """
 
 RAIL = "MOCK"
-LABEL = "MOCK PAYMENT - NO REAL FUNDS"
+LABEL = "MOCK PAYMENT - NO REAL FUNDS - TESTS ONLY"
 
 
 def pay(verdict: dict) -> dict:
-    """Return a MOCK PayoutReceipt for a CONFIRMED verdict. Not built."""
-    raise NotImplementedError("v1 skeleton: mock payout not built yet (docs/ROADMAP.md week 2)")
+    """Return a MOCK PayoutReceipt for a CONFIRMED verdict. STUB."""
+    raise NotImplementedError("skeleton: mock payout not built yet (docs/ROADMAP.md Step 3)")
