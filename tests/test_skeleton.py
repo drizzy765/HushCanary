@@ -62,6 +62,12 @@ class TestDocsPresent(unittest.TestCase):
         self.assertIn("[NF]", text)
         self.assertIn("https://", text)
 
+    def test_signin_decision_is_recorded(self):
+        text = (ROOT / "docs" / "PRD.md").read_text(encoding="utf-8")
+        self.assertIn("GitHub OAuth", text)
+        self.assertIn("email magic link", text)
+        self.assertIn("Decided 22 Dec 2026", text)
+
 
 class TestRuleFrozen(unittest.TestCase):
     def test_rule_constants_match_the_agreed_rule(self):
@@ -137,6 +143,15 @@ class TestEnvAndGitignore(unittest.TestCase):
                 "GROQ_API_KEY=",
                 "NEAR_INTENTS_AGENT_API_KEY=",
                 "NEAR_INTENTS_AGENT_API_URL=",
+                "GITHUB_CLIENT_ID=",
+                "GITHUB_CLIENT_SECRET=",
+                "SMTP_HOST=",
+                "SMTP_PORT=",
+                "SMTP_USER=",
+                "SMTP_PASSWORD=",
+                "SMTP_FROM=",
+                "SESSION_SECRET=",
+                "APP_BASE_URL=",
             ],
         )
 

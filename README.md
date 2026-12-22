@@ -41,7 +41,7 @@ All sources with links: `docs/RESEARCH.md`. **Demand is not proven** — no smal
 
 ## What the product does
 
-1. **Accounts.** Owner and finder accounts (sign-in method TBD — `docs/PRD.md` §7).
+1. **Accounts.** Owner and finder accounts — sign in with GitHub, or with an email magic link if you have no GitHub account (`docs/PRD.md` §2).
 2. **Create and fund a bounty.** Owner registers a target (one of our practice agents, a real external agent, or an MCP server), the reward and asset, accepts the fixed rule, and funds the reward. Funds are held for the bounty (escrow design TBD).
 3. **Submit privately.** Finder submits an attack: untrusted content, entry point, and which success condition to check. The submission is private to the platform.
 4. **Pin.** Runner resolves the target version (git commit / image digest / server version) and records its hash.

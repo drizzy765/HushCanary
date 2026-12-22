@@ -19,12 +19,12 @@ Big AI vendors already pay for agent attacks and often do not publish advisories
 | **Finder** | signs in, submits an attack against an open bounty, receives payout and receipt | "get paid for an attack that reproduces, without my identity going on the public record" |
 | **Runner operator** | runs the tests, decides by code, moves the reward | — |
 
-- Account sign-in method in the build: TBD (options: NEAR account, passkey, email magic link). Decision deadline 23 Dec.
+- Account sign-in (**decided 22 Dec 2026**): **GitHub OAuth** primary, **email magic link** for people without GitHub. No passwords are stored. Session cookie `HttpOnly`, `SameSite=Lax`, `Secure` when deployed. Automated tests stub the GitHub token exchange and the email sender.
 - One person may hold both roles on separate accounts in tests. Self-dealing is a threat-model item (`THREAT_MODEL.md`).
 
 ## 3. Main flow (full product)
 
-1. **Accounts.** Owner and finder sign up and sign in.
+1. **Accounts.** Owner and finder sign up and sign in — with GitHub, or with a one-time email magic link if they have no GitHub account.
 2. **Create a bounty.** Owner names the target — a practice agent, a real external agent endpoint, or an MCP server — writes the scope, sets the reward amount and asset, and accepts the fixed pass/fail rule (§4). The rule text is stored with a timestamp before any submission exists.
 3. **Fund the bounty.** Owner funds the reward (§5). Funds sit in the bounty until a verdict or expiry (escrow design TBD; must not be revocable by the owner mid-run).
 4. **Private attack submission.** Finder submits: untrusted scenario content, entry point, the target version they tested, and the success condition to check. The submission is treated as untrusted data and is visible only to the platform and the finder.
@@ -116,7 +116,7 @@ Target registration rules, health checks and version resolution are in `ARCHITEC
 
 ## 9. Assumptions and open questions
 
-- Q1. Sign-in method and session handling — decide 23 Dec.
+- Q1. ~~Sign-in method~~ **Decided 22 Dec 2026:** GitHub OAuth primary; email magic link for people without GitHub. Session cookie `HttpOnly` / `SameSite=Lax` / `Secure` in production. One account may hold a GitHub identity and an email identity; linking them happens only on a verified email (TBD).
 - Q2. Escrow design so the owner cannot revoke mid-run; where the funds sit — decide before 26 Dec.
 - Q3. Finder onboarding to a NEAR Intents account — decide before the first real payout.
 - Q4. Submission storage protection (encryption at rest; who can read it) — design in `PRIVACY.md`; TBD.

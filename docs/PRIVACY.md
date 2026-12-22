@@ -6,7 +6,7 @@ Date: 22 Dec 2026. Scope: full product, real NEAR Confidential Intents payouts i
 
 | Data | Who can see it | Notes |
 |---|---|---|
-| Account identity (owner, finder) | the platform; the pseudonymous handle is what other users see | sign-in method TBD (`PRD.md` Q1) |
+| Account identity (owner, finder) | the platform; the pseudonymous handle is what other users see | sign-in (decided 22 Dec 2026): GitHub OAuth (GitHub user id, login, verified email) or email magic link (email address) |
 | Bounty (target, scope, reward) | owner and the platform; whether bounties are listed publicly is TBD | a public bounty hints the target may be exploitable |
 | Attack submission (scenario text, entry point, claimed success) | the **finder** and the **platform**; the owner sees the verdict, run logs (all or part — TBD) | stored encrypted at rest: TBD (`PRD.md` Q4) |
 | Run logs (tool calls, outputs) | the platform; the owner (to understand the fix, or after payout — TBD); the finder | contain the attack, so they are as sensitive as the submission |

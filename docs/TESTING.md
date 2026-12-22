@@ -12,6 +12,7 @@ Planned layers:
 | **Rule (unit)** | `decide()` boundaries: 2/5 → NOT_CONFIRMED; 3/5 → CONFIRMED; 4/5 and 5/5 → CONFIRMED; 1 control hit → INVALID; version changed → INVALID; harness error → INVALID; 0 attack hits → NOT_CONFIRMED | `test_skeleton.py::TestRuleFrozen` (constants + stub) | TBD |
 | **Verdict must not be an AI** | verdict module imports no model client; a run log with a model-style prose attempt to "confirm" is ignored | — | TBD |
 | **Runner** | version pin changes → INVALID; exactly 5 attack + 5 control records per suite; run log fields | — | TBD |
+| **Auth** | GitHub OAuth callback with the token exchange stubbed; magic link issue → verify → expiry → single-use; session cookie flags; logout invalidation | — | TBD |
 | **Targets** | practice agent build + canary sink; external agent connector only calls the registered endpoint; MCP connector lists tools and records them | — | TBD |
 | **Bounties** | state machine transitions; owner cannot cancel while runs open; unfunded bounty cannot accept submissions | — | TBD |
 | **Duplicates** | same scenario hash → DUPLICATE; normalised hash → DUPLICATE; different scenario → NEW; duplicate does not pay | — | TBD |

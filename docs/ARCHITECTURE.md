@@ -165,7 +165,7 @@ stateDiagram-v2
 
 | Component | Owns | Must never |
 |---|---|---|
-| `app/accounts` | sign-up/sign-in, sessions, role checks | store plaintext passwords; expose another account's data |
+| `app/accounts` | sign-up/sign-in (GitHub OAuth, email magic link), sessions, role checks | store plaintext passwords; expose another account's data |
 | `app/bounties` | bounty state machine, rule text, funding record, submission intake + validation, duplicate check, patch-retest request | mark a submission CONFIRMED (that is verdict's job) |
 | `app/agents` | practice agents; sandboxed connectors for an external agent and an MCP server; canary sink | let the target reach any host other than the registered endpoint and the sink |
 | `app/runner` | version pin; 5 attack + 5 control runs; sandbox lifecycle; run logs | decide the verdict; let a scenario reach the network or the host |
