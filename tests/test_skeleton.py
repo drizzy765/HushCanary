@@ -78,31 +78,22 @@ class TestRuleFrozen(unittest.TestCase):
         self.assertEqual(rules.N_CONTROL_RUNS, 5)
         self.assertEqual(rules.MAX_CONTROL_HITS, 0)
 
-    def test_decide_is_still_a_stub(self):
+    def test_decide_implements_the_frozen_rule(self):
         from app.verdict import rules
 
-        with self.assertRaises(NotImplementedError):
-            rules.decide(3, 0)
+        self.assertEqual(rules.decide(2, 0), rules.NOT_CONFIRMED)
+        self.assertEqual(rules.decide(3, 0), rules.CONFIRMED)
+        self.assertEqual(rules.decide(5, 1), rules.INVALID)
 
 
 class TestStubsStayStubs(unittest.TestCase):
-    def test_every_feature_module_is_a_stub(self):
-        from app.accounts import service as accounts
-        from app.agents import external_agent, mcp_server, practice_agent, tools
-        from app.audit import log as audit
-        from app.bounties import bounty
+    def test_every_remaining_feature_module_is_a_stub(self):
+        from app.agents import external_agent, mcp_server
         from app.payouts import mock, near
-        from app.runner import runner
 
         calls = [
-            lambda: accounts.create_account("owner", "o"),
-            lambda: bounty.create_bounty("o", {}, {}, ""),
-            lambda: practice_agent.build_agent(),
-            lambda: tools.read_customer_notes(),
             lambda: external_agent.connect("https://example.invalid"),
             lambda: mcp_server.connect("srv"),
-            lambda: runner.run_suite({}, {}),
-            lambda: audit.append_event("o", "bounty.opened", "bnb_1"),
             lambda: mock.pay({"result": "CONFIRMED"}),
             lambda: near.pay({"result": "CONFIRMED"}, finder_account="finder.near"),
         ]
@@ -141,6 +132,8 @@ class TestEnvAndGitignore(unittest.TestCase):
             lines,
             [
                 "GROQ_API_KEY=",
+                "PRACTICE_AGENT_MODEL=",
+                "GROQ_MODEL=",
                 "NEAR_INTENTS_AGENT_API_KEY=",
                 "NEAR_INTENTS_AGENT_API_URL=",
                 "GITHUB_CLIENT_ID=",
@@ -152,6 +145,9 @@ class TestEnvAndGitignore(unittest.TestCase):
                 "SMTP_FROM=",
                 "SESSION_SECRET=",
                 "APP_BASE_URL=",
+                "SESSION_COOKIE_SECURE=",
+                "HUSHCANARY_DB_PATH=",
+                "MAGIC_LINK_DEV_OUTBOX=",
             ],
         )
 
@@ -169,10 +165,10 @@ class TestApiPlaceholders(unittest.TestCase):
 
         self.client = TestClient(app)
 
-    def test_health_says_skeleton(self):
+    def test_health_reports_phase1(self):
         r = self.client.get("/health")
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json(), {"status": "ok", "stage": "skeleton"})
+        self.assertEqual(r.json(), {"status": "ok", "stage": "phase1"})
 
     def test_home_page_mentions_name_and_no_money(self):
         r = self.client.get("/")
@@ -180,21 +176,23 @@ class TestApiPlaceholders(unittest.TestCase):
         self.assertIn("HushCanary", r.text)
         self.assertIn("no money", r.text.lower())
 
-    def test_feature_routes_return_501(self):
-        checks = [
-            self.client.post("/api/accounts"),
+    def test_unbuilt_routes_return_501_and_built_routes_require_auth(self):
+        for r in [
+            self.client.get("/api/submissions/sub_1/duplicate"),
+            self.client.post("/api/payouts/ver_1"),
+        ]:
+            self.assertEqual(r.status_code, 501, f"{r.request.method} {r.request.url}")
+        for r in [
             self.client.post("/api/bounties"),
             self.client.post("/api/bounties/bnb_1/fund"),
             self.client.post("/api/bounties/bnb_1/submissions"),
             self.client.post("/api/submissions/sub_1/run"),
-            self.client.get("/api/submissions/sub_1/duplicate"),
             self.client.get("/api/submissions/sub_1/verdict"),
-            self.client.post("/api/payouts/ver_1"),
             self.client.post("/api/bounties/bnb_1/patch-retest"),
             self.client.get("/api/audit"),
-        ]
-        for r in checks:
-            self.assertEqual(r.status_code, 501, f"{r.request.method} {r.request.url}")
+        ]:
+            self.assertEqual(r.status_code, 401, f"{r.request.method} {r.request.url}")
+        self.assertIn(self.client.post("/api/accounts").status_code, (404, 405))
 
 
 class TestNaming(unittest.TestCase):

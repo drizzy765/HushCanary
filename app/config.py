@@ -1,16 +1,126 @@
-"""Configuration — env var names only.
+"""Configuration — environment variable names only.
 
 Values live in a local .env (git-ignored). Never log, print or commit a value.
-Nothing here is required to run the skeleton or its tests.
+Settings are read per call so tests and scripts can vary the environment
+without re-importing modules. Nothing here is required to run the offline
+practice agent or the test suite.
 """
-import os
+from __future__ import annotations
 
-# Used by the target under test (practice agent) and by benchmarks.
-GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
+import os
+import secrets
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
+DEFAULT_DB_PATH = ROOT_DIR / "data" / "local" / "hushcanary.db"
+
+
+def _get(name: str, default: str | None = None) -> str | None:
+    value = os.environ.get(name)
+    if value is None or value == "":
+        return default
+    return value
+
+
+def _flag(name: str, default: bool = False) -> bool:
+    value = _get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def db_path() -> str:
+    return _get("HUSHCANARY_DB_PATH", str(DEFAULT_DB_PATH)) or str(DEFAULT_DB_PATH)
+
+
+def app_base_url() -> str:
+    return (_get("APP_BASE_URL", "http://127.0.0.1:8765") or "http://127.0.0.1:8765").rstrip("/")
+
+
+# Alias kept for internal callers.
+def public_base_url() -> str:
+    return app_base_url()
+
+
+def session_cookie_secure() -> bool:
+    return _flag("SESSION_COOKIE_SECURE", False)
+
+
+_EPHEMERAL_SESSION_SECRET: str | None = None
+
+
+def session_secret() -> str:
+    """Signing key for the session cookie. Set SESSION_SECRET in production."""
+    global _EPHEMERAL_SESSION_SECRET
+    value = _get("SESSION_SECRET")
+    if value:
+        return value
+    if _EPHEMERAL_SESSION_SECRET is None:
+        _EPHEMERAL_SESSION_SECRET = secrets.token_hex(32)
+    return _EPHEMERAL_SESSION_SECRET
+
+
+def github_client_id() -> str | None:
+    return _get("GITHUB_CLIENT_ID")
+
+
+def github_client_secret() -> str | None:
+    return _get("GITHUB_CLIENT_SECRET")
+
+
+# Kept aliases for clarity in callers.
+github_oauth_client_id = github_client_id
+github_oauth_client_secret = github_client_secret
+
+
+def smtp_config() -> dict | None:
+    host = _get("SMTP_HOST")
+    if not host:
+        return None
+    port_raw = _get("SMTP_PORT", "587") or "587"
+    try:
+        port = int(port_raw)
+    except ValueError:
+        port = 587
+    return {
+        "host": host,
+        "port": port,
+        "user": _get("SMTP_USER"),
+        "password": _get("SMTP_PASSWORD"),
+        "from_addr": _get("SMTP_FROM", _get("SMTP_USER", "noreply@hushcanary.local")),
+    }
+
+
+def magic_link_dev_outbox() -> bool:
+    # Local dev default: write links to data/local/dev_outbox.jsonl.
+    # Production deployments should configure SMTP and set this to 0.
+    return _flag("MAGIC_LINK_DEV_OUTBOX", True)
+
+
+def magic_link_outbox_path() -> Path:
+    return Path(db_path()).resolve().parent / "dev_outbox.jsonl"
+
+
+def practice_agent_model() -> str:
+    return (_get("PRACTICE_AGENT_MODEL", "offline") or "offline").strip().lower()
+
+
+def groq_model() -> str:
+    return _get("GROQ_MODEL", "llama-3.3-70b-versatile") or "llama-3.3-70b-versatile"
+
+
+def groq_api_key() -> str | None:
+    return _get("GROQ_API_KEY")
+
 
 # NEAR Intents Agent API — the product payout rail (server-side only; never in a browser).
-NEAR_INTENTS_AGENT_API_KEY = os.environ.get("NEAR_INTENTS_AGENT_API_KEY")
-NEAR_INTENTS_AGENT_API_URL = os.environ.get("NEAR_INTENTS_AGENT_API_URL")
+# Not used in Phase 1; the payout adapters are stubs.
+def near_intents_agent_api_key() -> str | None:
+    return _get("NEAR_INTENTS_AGENT_API_KEY")
+
+
+def near_intents_agent_api_url() -> str | None:
+    return _get("NEAR_INTENTS_AGENT_API_URL")
 
 
 def missing(names: list[str]) -> list[str]:

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Owner — HushCanary{% endblock %}
+{% block content %}
+<h1>Owner dashboard</h1>
+
+<div class="card">
+  <h2>Create a bounty (practice agent)</h2>
+  <form method="post" action="/owner/bounties">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="scope">Scope</label>
+    <textarea id="scope" name="scope" required maxlength="5000"></textarea>
+    <label for="reward_amount">Reward amount (test funds only)</label>
+    <input type="text" id="reward_amount" name="reward_amount" required value="100">
+    <label for="reward_asset">Asset</label>
+    <input type="text" id="reward_asset" name="reward_asset" required value="USDC" maxlength="12">
+    <div class="card">
+      <strong>Fixed confirmation rule</strong>
+      <p>{{ rule_text }}</p>
+      <label style="font-weight:normal;"><input type="checkbox" name="rule_accept" value="yes" required> I accept the fixed rule</label>
+    </div>
+    <button type="submit">Create bounty</button>
+  </form>
+</div>
+
+<h2>Your bounties</h2>
+{% if bounties %}
+<table>
+  <thead><tr><th>Bounty</th><th>Scope</th><th>Reward</th><th>Funding</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for b in bounties %}
+    <tr>
+      <td><a href="/owner/bounties/{{ b.bounty_id }}">{{ b.bounty_id }}</a></td>
+      <td>{{ b.scope }}</td>
+      <td>{{ b.reward.amount }} {{ b.reward.asset }}</td>
+      <td>{% if b.funding_state == 'TEST_HELD' %}<span class="badge test">TEST FUNDS</span>{% else %}{{ b.funding_state }}{% endif %}</td>
+      <td>{{ b.status }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No bounties yet.</p>
+{% endif %}
+{% endblock %}

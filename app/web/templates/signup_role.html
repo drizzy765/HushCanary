@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Choose account role — HushCanary{% endblock %}
+{% block content %}
+<h1>Create your account</h1>
+<p class="muted">Signed in as {% if pending.email %}{{ pending.email }}{% else %}{{ pending.provider }} user {{ pending.subject }}{% endif %}. One account holds one role; use another account for the other role.</p>
+<form method="post" action="/signup/role">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label for="display_name">Display name</label>
+  <input type="text" id="display_name" name="display_name" required maxlength="80"
+         value="{{ pending.display_name or '' }}">
+  <label>Role</label>
+  <p>
+    <label style="display:inline; font-weight:normal;"><input type="radio" name="role" value="owner" required> Owner (create and test-fund bounties)</label><br>
+    <label style="display:inline; font-weight:normal;"><input type="radio" name="role" value="finder"> Finder (submit attacks)</label>
+  </p>
+  <button type="submit">Create account</button>
+</form>
+{% endblock %}

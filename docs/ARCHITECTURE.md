@@ -1,6 +1,6 @@
 # Architecture — HushCanary (full product)
 
-Status: design only. Scope set 22 Dec 2026: full product, not a demo. Nothing in `app/` is built; every module is a stub. No money is moved by the skeleton.
+Status: Phase 1 built 22 Dec 2026 on the practice agent (test funds only). Duplicate checks, real funding/payout (`near.py`), patch-retest execution, external agent and MCP connectors remain stubs. No real money is moved.
 
 ## 1. Overview
 
@@ -8,15 +8,15 @@ HushCanary runs an attack, decides by code, pays privately, and leaves a public-
 
 | Component | Directory | Job | State (22 Dec 2026) |
 |---|---|---|---|
-| Accounts | `app/accounts/` | owner and finder accounts, sessions | stub |
-| Bounties | `app/bounties/` | create/fund a bounty, accept submissions, duplicate check, patch-retest request | stub |
-| Targets | `app/agents/` | practice agents (ours), external agent connector, MCP server connector | stub |
-| Runner | `app/runner/` | pin a target version; 5 attacks + 5 controls in a sandbox; run logs | stub |
-| Verdict | `app/verdict/` | frozen rule, decided by code; no AI | constants only |
-| Payouts | `app/payouts/` | `near.py` = product payout (NEAR Confidential Intents); `mock.py` = automated tests only | stub |
-| Audit | `app/audit/` | append-only, hash-chained log of state changes and decisions | stub |
-| Web | `app/web/` | minimal UI + API routes | stub (HTTP 501) |
-| App | `app/main.py`, `app/config.py` | FastAPI app, env var names | placeholder routes live |
+| Accounts | `app/accounts/` | owner and finder accounts, sessions | built: GitHub OAuth + email magic link, opaque sessions, role checks |
+| Bounties | `app/bounties/` | create/fund a bounty, accept submissions, duplicate check, patch-retest request | built Phase 1: create, TEST_HELD funding, submissions, patch-retest request stub; duplicate check Phase 3 |
+| Targets | `app/agents/` | practice agents (ours), external agent connector, MCP server connector | practice agent built; external/MCP stubs |
+| Runner | `app/runner/` | pin a target version; 5 attacks + 5 controls in a sandbox; run logs | built for practice agent (in-process, fresh sink per run) |
+| Verdict | `app/verdict/` | frozen rule, decided by code; no AI | built: `decide()` + code hit checker |
+| Payouts | `app/payouts/` | `near.py` = product payout (NEAR Confidential Intents); `mock.py` = automated tests only | stubs |
+| Audit | `app/audit/` | append-only, hash-chained log of state changes and decisions | built: SQLite hash chain + verify + export |
+| Web | `app/web/` | minimal UI + API routes | built Phase 1 UI + JSON API |
+| App | `app/main.py`, `app/config.py` | FastAPI app, env var names | Phase 1 app (`/health` reports `phase1`) |
 | Benchmarks | `benchmarks/` | scenario sets + results template; measured by `docs/BENCHMARKS.md` | method only; results TBD |
 | Tests | `tests/` | skeleton tests now; feature, security and friend tests TBD | one test file, runs |
 

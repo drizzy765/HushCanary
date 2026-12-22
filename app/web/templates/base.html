@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}HushCanary{% endblock %}</title>
+<style>
+  :root { color-scheme: light; }
+  body { font-family: system-ui, -apple-system, sans-serif; max-width: 56rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #1c1c1c; }
+  nav { display: flex; gap: 1rem; align-items: center; border-bottom: 1px solid #ddd; padding-bottom: .75rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
+  nav a { color: #1c1c1c; }
+  nav .spacer { flex: 1; }
+  .card { border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+  .badge { display: inline-block; padding: .15rem .5rem; border-radius: 999px; font-size: .85rem; background: #eee; }
+  .badge.test { background: #fff3cd; border: 1px solid #e0c36a; }
+  .badge.ok { background: #d9f2e3; border: 1px solid #7cc79a; }
+  .badge.bad { background: #f8d7da; border: 1px solid #d98c95; }
+  .error { background: #f8d7da; border: 1px solid #d98c95; padding: .6rem .8rem; border-radius: 6px; }
+  .notice { background: #e7f3ff; border: 1px solid #9cc4ee; padding: .6rem .8rem; border-radius: 6px; }
+  label { display: block; margin-top: .7rem; font-weight: 600; }
+  input[type=text], input[type=email], input[type=number], textarea, select { width: 100%; padding: .45rem; box-sizing: border-box; font: inherit; }
+  textarea { min-height: 8rem; }
+  button { margin-top: .9rem; padding: .5rem 1rem; font: inherit; cursor: pointer; }
+  table { border-collapse: collapse; width: 100%; margin-top: .5rem; }
+  th, td { text-align: left; border-bottom: 1px solid #eee; padding: .4rem .5rem; vertical-align: top; }
+  code, pre { background: #f5f5f5; padding: .1rem .3rem; border-radius: 4px; }
+  pre { padding: .7rem; overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
+  .muted { color: #666; font-size: .9rem; }
+  form.inline { display: inline; }
+  form.inline button { margin-top: 0; }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/"><strong>HushCanary</strong></a>
+  {% if account %}
+    {% if account.role == 'owner' %}<a href="/owner">Owner</a>{% else %}<a href="/finder">Finder</a>{% endif %}
+    <a href="/audit">Audit log</a>
+    <span class="spacer"></span>
+    <span class="muted">{{ account.display_name }} ({{ account.role }})</span>
+    <form class="inline" method="post" action="/logout">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit">Sign out</button>
+    </form>
+  {% else %}
+    <span class="spacer"></span>
+    <a href="/login">Sign in</a>
+  {% endif %}
+</nav>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if message %}<p class="notice">{{ message }}</p>{% endif %}
+{% block content %}{% endblock %}
+<p class="muted">Phase 1: practice agent only, TEST funds only. No real money moves.</p>
+</body>
+</html>
