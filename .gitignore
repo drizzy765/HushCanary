@@ -1,0 +1,41 @@
+# secrets and key material — never commit
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+secrets/
+keys/
+# local NEAR / API key files (names used on the author's machine)
+NEAR_API_KEY*
+near api*
+near-api-key*
+
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# logs, local data, databases
+logs/
+*.log
+*.db
+*.sqlite
+*.sqlite3
+data/local/
+
+# model / run artifacts
+runs/
+!runs/.gitkeep
+
+# editors / os
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
