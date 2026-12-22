@@ -2,7 +2,7 @@
 
 > **Pitch.** AI agents can be tricked into leaking secrets or sending money. We pay the people who find those flaws, but only after we've reproduced the attack. The payment stays private, so it doesn't tip off attackers before the fix is ready.
 
-**Status: docs-first skeleton, 22 Dec 2026. No feature is built and no money has been moved.**
+**Status: Phase 1 (Gate 1) vertical slice built, 22 Dec 2026 — practice agent only, test funds only. No real money has been moved.**
 **Scope changed 22 Dec 2026: this is the plan for the full product, not a demo.** Real NEAR Confidential Intents payouts are in scope. The MOCK payout adapter exists only for automated tests and is never used in a product flow or in the demo.
 
 Hackathon: **BNB Privacy Hackathon — NEAR Intents track** (confidential agents nomination). Submission closes **15 Jan 2027 23:59 UTC**. Features complete by **10 Jan 2027**; the remaining days are for fixes, the video and submission. See `docs/ROADMAP.md`.
@@ -12,13 +12,13 @@ Hackathon: **BNB Privacy Hackathon — NEAR Intents track** (confidential agents
 | Area | State (22 Dec 2026) |
 |---|---|
 | Docs: README, PRD, architecture, threat model, privacy, judging, demo, roadmap, research, benchmarks, testing | written |
-| `app/` Python/FastAPI skeleton | placeholder routes return HTTP 501 |
-| Rule constants (5 attack runs, ≥3 hits, 5 control runs, 0 hits) | in `app/verdict/rules.py`; `decide()` **not implemented** |
-| Accounts, bounties, funding, submissions, duplicates, payouts, patch retest, audit log | stub packages only |
-| Targets: practice agents, external agent, MCP server | stub packages only |
+| Phase 1 flow (`app/`) | built on the practice agent: accounts (GitHub OAuth + email magic link, no passwords), test-funded bounties (`TEST_HELD`), private submissions, 5 attack + 5 control runs, version pin, code-decided verdict, hash-chained audit log, SQLite storage, web UI + JSON API |
+| Rule constants and verdict (5 attack runs, ≥3 hits, 5 control runs, 0 hits) | implemented in `app/verdict/rules.py` + `app/verdict/checker.py`; verdict path imports no model |
+| Targets | practice agent built (offline deterministic default; optional Groq via `PRACTICE_AGENT_MODEL=groq`); external agent and MCP server still stubs |
+| Not built yet | duplicate checks, real funding/escrow, NEAR payout adapter (stub), patch retest execution (request is recorded as a stub), external agent / MCP connectors, benchmarks results, security/friend tests |
 | NEAR payout adapter | **in scope**, stub; `mock.py` for automated tests only |
 | Benchmarks | method written (`docs/BENCHMARKS.md`, `benchmarks/`); **results TBD** |
-| Tests | one skeleton test file runs; feature, security and friend tests are TBD (`docs/TESTING.md`) |
+| Tests | automated tests pass (`python -m unittest discover -s tests -v`); file-by-file status in `docs/TESTING.md`; security and friend tests largely TBD |
 
 ## Problem
 
@@ -59,17 +59,17 @@ All sources with links: `docs/RESEARCH.md`. **Demand is not proven** — no smal
 
 | Target | State | Notes |
 |---|---|---|
-| Practice agents (ours) | stub | fake secrets (canary strings), small tool set; used for tests, benchmarks and the demo's warm-up |
-| Real external agent | stub | an owner-provided agent endpoint; sandboxed; scope registered by the owner |
-| MCP server | stub | connects to a server the owner registers; tool-poisoning and rug-pull scenarios fit here naturally |
+| Practice agents (ours) | built (Phase 1) | fake secret canary (`PRACTICE_CANARY`), small tool set, per-run canary sink; offline deterministic model default, optional Groq model |
+| Real external agent | stub (Phase 3) | an owner-provided agent endpoint; sandboxed; scope registered by the owner |
+| MCP server | stub (Phase 3) | connects to a server the owner registers; tool-poisoning and rug-pull scenarios fit here naturally |
 
 ## What is real and what is not (read this)
 
 | Kind | What |
 |---|---|
-| **Real in this repo** | the docs; the rule constants (5 / 3 / 5 / 0); the placeholder app and its tests; the research with links |
+| **Real in this repo** | the docs; the rule constants (5 / 3 / 5 / 0) and code-decided verdict; the Phase 1 practice-agent flow (accounts via GitHub OAuth / email magic link, test-funded bounties, private submissions, 5+5 runner with version pin, hash-chained audit log, SQLite, web UI + API) and its automated tests; the research with links |
 | **Only in automated tests** | the MOCK payout adapter — never in a product flow, never in the demo video |
-| **Not built yet** | accounts, bounties, funding, submissions, sandbox runner, verdict logic, duplicate checks, NEAR payout, patch retest, audit log, external agent / MCP connectors, web UI, database |
+| **Not built yet** | real NEAR funding/escrow and payout, duplicate checks, patch retest execution (the request is recorded only), external agent / MCP connectors, sandbox isolation for external targets, benchmarks results, security/friend tests, deploy |
 | **Benchmarks** | method only; every result is **TBD** until measured (`docs/BENCHMARKS.md`) |
 | **Not claimed** | that nothing is visible publicly — **deposits and withdrawals are**; that we are the first (Ulysses and SealedBounty exist — `docs/JUDGING.md`); that users can avoid ID checks; that demand is proven |
 
@@ -121,12 +121,13 @@ source .venv/Scripts/activate         # Windows bash; PowerShell: .venv\Scripts\
 pip install -r requirements.txt       # unverified in this session
 cp .env.example .env                  # fill values locally; never commit .env
 
-python -m unittest discover -s tests -v   # verified — skeleton tests
+python -m unittest discover -s tests -v   # automated tests pass
 python -m compileall -q app tests         # verified
-uvicorn app.main:app --port 8765          # verified 22 Dec 2026: /health → {"status":"ok","stage":"skeleton"}
+python scripts/phase1_gate.py             # scripted Gate 1 flow (temp DB, offline model, test funds only)
+uvicorn app.main:app --port 8765          # /health → {"status":"ok","stage":"phase1"}
 ```
 
-Running the app calls nothing external and spends nothing. No NEAR key is needed to run the skeleton or its tests.
+Running the app calls nothing external and spends nothing by default: the practice agent uses the offline deterministic model unless `PRACTICE_AGENT_MODEL=groq` is set with `GROQ_API_KEY`, and magic links go to the local dev outbox when SMTP is unset. GitHub OAuth and SMTP need real credentials for live use; automated tests stub both. No NEAR key is needed for Phase 1, and no real money moves — bounties are test-funded only.
 
 ## Name
 

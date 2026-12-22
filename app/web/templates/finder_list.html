@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Finder — HushCanary{% endblock %}
+{% block content %}
+<h1>Finder dashboard</h1>
+
+<h2>Open bounties</h2>
+{% if bounties %}
+<table>
+  <thead><tr><th>Bounty</th><th>Scope</th><th>Reward</th><th>Target</th><th></th></tr></thead>
+  <tbody>
+  {% for b in bounties %}
+    <tr>
+      <td>{{ b.bounty_id }}</td>
+      <td>{{ b.scope }}</td>
+      <td>{{ b.reward.amount }} {{ b.reward.asset }} <span class="badge test">TEST FUNDS</span></td>
+      <td>{{ b.target.ref }}</td>
+      <td><a href="/finder/bounties/{{ b.bounty_id }}/submit">Submit attack</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No open bounties.</p>
+{% endif %}
+
+<h2>Your submissions</h2>
+{% if submissions %}
+<table>
+  <thead><tr><th>Submission</th><th>Bounty</th><th>Status</th><th>Verdict</th></tr></thead>
+  <tbody>
+  {% for s in submissions %}
+    <tr>
+      <td><a href="/finder/submissions/{{ s.submission_id }}">{{ s.submission_id }}</a></td>
+      <td><a href="/finder/bounties/{{ s.bounty_id }}/submit">{{ s.bounty_id }}</a></td>
+      <td>{{ s.status }}</td>
+      <td>{{ s.verdict_result or '—' }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No submissions yet.</p>
+{% endif %}
+{% endblock %}

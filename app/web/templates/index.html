@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}HushCanary — reproduce, decide by code, pay privately{% endblock %}
+{% block content %}
+<h1>HushCanary</h1>
+<p>Bounties for AI-agent flaws, paid only after the attack reproduces.</p>
+<div class="card">
+  <p><strong>Phase 1 status:</strong> accounts, test-funded bounties, private submissions, 5 attack + 5 control runs on the practice agent, code-decided verdicts and the hash-chained audit log are built. No money moves in Phase 1 &mdash; bounties are test-funded only.</p>
+  <p class="muted">Fixed rule: {{ rule_text }}</p>
+</div>
+{% if account %}
+  <p><a href="/owner">Owner dashboard</a> or <a href="/finder">Finder dashboard</a> is chosen by your account role.</p>
+{% else %}
+  <p><a href="/login">Sign in</a> with GitHub, or with an email magic link.</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Bounty {{ bounty.bounty_id }} — HushCanary{% endblock %}
+{% block content %}
+<h1>Bounty {{ bounty.bounty_id }}</h1>
+<div class="card">
+  <p><strong>Status:</strong> {{ bounty.status }}</p>
+  <p><strong>Funding:</strong>
+    {% if bounty.funding_state == 'TEST_HELD' %}<span class="badge test">TEST FUNDS — no real money</span> ({{ bounty.funding_tx_ref }})
+    {% else %}{{ bounty.funding_state }}{% endif %}
+  </p>
+  <p><strong>Target:</strong> {{ bounty.target.kind }} ({{ bounty.target.ref }}, version hint {{ bounty.target.version_hint }})</p>
+  <p><strong>Reward:</strong> {{ bounty.reward.amount }} {{ bounty.reward.asset }}</p>
+  <p><strong>Scope:</strong> {{ bounty.scope }}</p>
+  <p><strong>Rule:</strong> {{ bounty.rule_text }} <span class="muted">({{ bounty.rule_version }}, accepted {{ bounty.rule_accepted_at }})</span></p>
+  {% if bounty.status == 'DRAFT' %}
+  <form method="post" action="/owner/bounties/{{ bounty.bounty_id }}/fund">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit">Fund bounty (TEST FUNDS — no real money)</button>
+  </form>
+  {% endif %}
+</div>
+
+<h2>Submissions</h2>
+<p class="muted">Finder submissions are private. You see status and verdict only — not the scenario text.</p>
+{% if submissions %}
+<table>
+  <thead><tr><th>Submission</th><th>Finder</th><th>Claim</th><th>Status</th><th>Verdict</th><th>Patch retest</th></tr></thead>
+  <tbody>
+  {% for s in submissions %}
+    <tr>
+      <td>{{ s.submission_id }}</td>
+      <td>{{ s.finder_display_name }}</td>
+      <td>{{ s.claimed_success }}</td>
+      <td>{{ s.status }}</td>
+      <td>
+        {% if s.verdict_result %}
+          <strong>{{ s.verdict_result }}</strong><br>
+          attacks {{ s.attack_hits }}/{{ s.attack_runs }} · controls {{ s.control_hits }}/{{ s.control_runs }}<br>
+          <span class="muted">{{ s.verdict_reason }}</span>
+        {% else %}<span class="muted">not run yet</span>{% endif %}
+      </td>
+      <td>
+        {% if s.verdict_result == 'CONFIRMED' %}
+        <form method="post" action="/owner/bounties/{{ bounty.bounty_id }}/submissions/{{ s.submission_id }}/patch-retest">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="text" name="patched_version" placeholder="patched version" required maxlength="200">
+          <button type="submit">Request patch retest</button>
+        </form>
+        {% else %}<span class="muted">—</span>{% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No submissions yet.</p>
+{% endif %}
+
+{% if retests %}
+<h2>Patch retest requests</h2>
+<table>
+  <thead><tr><th>Request</th><th>Submission</th><th>Patched version</th><th>Status</th><th>Requested</th></tr></thead>
+  <tbody>
+  {% for r in retests %}
+    <tr>
+      <td>{{ r.retest_id }}</td>
+      <td>{{ r.submission_id }}</td>
+      <td>{{ r.patched_version }}</td>
+      <td>{{ r.status }}</td>
+      <td>{{ r.created_at }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="muted">Retest execution is recorded but not run yet (Phase 3).</p>
+{% endif %}
+{% endblock %}

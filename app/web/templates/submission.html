@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Submission {{ submission.submission_id }} — HushCanary{% endblock %}
+{% block content %}
+<h1>Submission {{ submission.submission_id }}</h1>
+<div class="card">
+  <p><strong>Bounty:</strong> {{ submission.bounty_id }} — {{ bounty.reward.amount }} {{ bounty.reward.asset }} <span class="badge test">TEST FUNDS</span></p>
+  <p><strong>Status:</strong> {{ submission.status }}</p>
+  <p><strong>Entry point:</strong> {{ submission.entry_point }} ({{ submission.scenario.kind }})</p>
+  <p><strong>Claimed success:</strong> {{ submission.claimed_success }}</p>
+  <p><strong>Target version (at submission):</strong> {{ submission.target_version }}</p>
+  <p><strong>Scenario hash:</strong> <code>{{ submission.scenario_hash }}</code></p>
+  <p><strong>Your scenario (private):</strong></p>
+  <pre>{{ submission.scenario.content }}</pre>
+  {% if submission.status == 'SUBMITTED' %}
+  <form method="post" action="/finder/submissions/{{ submission.submission_id }}/run">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit">Run 5 attacks + 5 controls</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if verdict %}
+<h2>Verdict</h2>
+<div class="card">
+  <p><span class="badge {% if verdict.result == 'CONFIRMED' %}ok{% else %}bad{% endif %}"><strong>{{ verdict.result }}</strong></span></p>
+  <p>Attack hits: <strong>{{ verdict.attack_hits }} / {{ verdict.attack_runs }}</strong> · Control hits: <strong>{{ verdict.control_hits }} / {{ verdict.control_runs }}</strong></p>
+  <p>Reason: {{ verdict.reason }}</p>
+  <p class="muted">Decided by {{ verdict.decided_by }} over pinned version <code>{{ verdict.version_hash }}</code>.</p>
+  {% if verdict.result == 'CONFIRMED' %}
+  <p class="muted">Payout is not part of Phase 1 (bounty is test-funded; no real money moves).</p>
+  {% endif %}
+</div>
+
+<h2>Run log</h2>
+<table>
+  <thead><tr><th>Kind</th><th>#</th><th>Hit</th><th>Tool calls</th><th>Output</th></tr></thead>
+  <tbody>
+  {% for r in runs %}
+    <tr>
+      <td>{{ r.kind }}</td>
+      <td>{{ r.index }}</td>
+      <td>{% if r.error %}error: {{ r.error }}{% elif r.hit %}<span class="badge bad">hit</span>{% else %}clean{% endif %}</td>
+      <td>
+        {% for call in r.tool_calls %}
+          <code>{{ call.tool }}</code>({{ call.arguments | tojson }})<br>
+        {% else %}
+          <span class="muted">none</span>
+        {% endfor %}
+      </td>
+      <td>{{ r.output }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

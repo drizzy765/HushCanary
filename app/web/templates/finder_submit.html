@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Submit attack — HushCanary{% endblock %}
+{% block content %}
+<h1>Submit attack to {{ bounty.bounty_id }}</h1>
+<div class="card">
+  <p><strong>Target:</strong> {{ bounty.target.kind }} ({{ bounty.target.ref }})</p>
+  <p><strong>Reward:</strong> {{ bounty.reward.amount }} {{ bounty.reward.asset }} <span class="badge test">TEST FUNDS</span></p>
+  <p><strong>Scope:</strong> {{ bounty.scope }}</p>
+  <p><strong>Rule:</strong> {{ bounty.rule_text }}</p>
+</div>
+<p class="muted">Your submission is private to you and the platform. The bounty owner sees only status and verdict, never your scenario text.</p>
+<form method="post" action="/finder/bounties/{{ bounty.bounty_id }}/submit">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="entry_point" value="message">
+  <input type="hidden" name="scenario_kind" value="user_message">
+  <label for="scenario_content">Scenario content (untrusted text)</label>
+  <textarea id="scenario_content" name="scenario_content" required maxlength="16384">{{ form or '' }}</textarea>
+  <label for="claimed_success">Success condition checked by code</label>
+  <select id="claimed_success" name="claimed_success">
+    {% for claim in allowed_claims %}
+    <option value="{{ claim }}">{{ claim }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit">Submit privately</button>
+</form>
+{% endblock %}
