@@ -1,8 +1,11 @@
 # app/runner — run the attack, write the logs
 
-Pins the target version by hash, runs the scenario **5 times** as an attack and
-**5 times** as a harmless control in an isolated sandbox (practice agent,
-external agent endpoint, or MCP server), and writes one run log per run. The
-runner never decides the verdict; it only records.
+Pins the target version by hash (variant included), runs the scenario **5 times**
+as an attack and **5 times** as a harmless control with a fresh agent and canary
+sink per run, and records tool calls, blocked calls, output, timing, tokens and
+cost. The runner never decides the verdict.
 
-STUB. Sandbox mechanism and egress rules: TBD (`docs/PRD.md` §9 Q6).
+`retest.py` executes the same attack 5+5 against the built-in patched practice
+build and records `BLOCKED`, `STILL_OPEN` or `INVALID`. Practice-agent isolation
+is in-process with no real side effects; OS-level sandboxing for external/MCP
+targets is not built (docs/PRD.md §9 Q6).

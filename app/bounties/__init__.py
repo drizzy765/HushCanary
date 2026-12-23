@@ -1,1 +1,1 @@
-"""app/bounties — bounties, submissions, duplicates, patch retest (stub)."""
+"""app/bounties — bounties, submissions, duplicate checks, patch retest."""

@@ -5,6 +5,12 @@
 <div class="card">
   <p><strong>Bounty:</strong> {{ submission.bounty_id }} — {{ bounty.reward.amount }} {{ bounty.reward.asset }} <span class="badge test">TEST FUNDS</span></p>
   <p><strong>Status:</strong> {{ submission.status }}</p>
+  {% if submission.status == 'DUPLICATE' and duplicate %}
+  <p><span class="badge bad"><strong>DUPLICATE</strong></span>
+    method <code>{{ duplicate.method }}</code>,
+    matches <code>{{ duplicate.match_of }}</code></p>
+  <p class="muted">This attack was already confirmed for this bounty and pinned version. It is not run and not paid.</p>
+  {% endif %}
   <p><strong>Entry point:</strong> {{ submission.entry_point }} ({{ submission.scenario.kind }})</p>
   <p><strong>Claimed success:</strong> {{ submission.claimed_success }}</p>
   <p><strong>Target version (at submission):</strong> {{ submission.target_version }}</p>
@@ -27,9 +33,24 @@
   <p>Reason: {{ verdict.reason }}</p>
   <p class="muted">Decided by {{ verdict.decided_by }} over pinned version <code>{{ verdict.version_hash }}</code>.</p>
   {% if verdict.result == 'CONFIRMED' %}
-  <p class="muted">Payout is not part of Phase 1 (bounty is test-funded; no real money moves).</p>
+  {% if payout %}
+  <p><span class="badge test">{{ payout.label }}</span></p>
+  <p><strong>Payout:</strong> {{ payout.status }} via {{ payout.rail }} · {{ payout.amount }} {{ payout.asset }} · ref <code>{{ payout.provider_ref }}</code></p>
+  <p class="muted">Receipt <code>{{ payout.payout_id }}</code> · idempotency <code>{{ payout.idempotency_key }}</code></p>
+  {% else %}
+  <p class="muted">Payout has not run for this verdict.</p>
+  {% endif %}
   {% endif %}
 </div>
+
+{% if retest %}
+<h2>Patch retest</h2>
+<div class="card">
+  <p><span class="badge {% if retest.status == 'BLOCKED' %}ok{% else %}bad{% endif %}"><strong>{{ retest.status }}</strong></span> against <code>{{ retest.patched_version }}</code></p>
+  <p>Attack hits: <strong>{{ retest.attack_hits }} / {{ retest.attack_runs }}</strong> · Control hits: <strong>{{ retest.control_hits }} / {{ retest.control_runs }}</strong></p>
+  <p class="muted">{{ retest.reason }} · pinned <code>{{ retest.version_hash }}</code></p>
+</div>
+{% endif %}
 
 <h2>Run log</h2>
 <table>

@@ -8,7 +8,11 @@ from app import db
 from app.accounts import service as accounts
 from app.audit import log as audit
 from app.bounties import bounty as bounties
+from app.bounties import duplicates
 from app.errors import NotFound, Unauthorized, ValidationError
+from app.flows import attack as flow
+from app.payouts import service as payouts
+from app.runner import retest as retests
 from app.runner import runner
 from app.web.common import (
     csrf_supplied,
@@ -76,12 +80,28 @@ async def api_run_submission(request: Request, submission_id: str):
     data = await json_or_form(request)
     verify_csrf(request, csrf_supplied(request, data), session)
     bounties.get_submission_for_finder(submission_id, session["account"]["account_id"])
-    result = runner.run_submission(submission_id)
+    result = flow.run_full_attack(submission_id, retest=False, pay=True)
     return {
         "verdict": result["verdict"],
         "runs": result["runs"],
+        "payout": result["payout"],
+        "duplicate": result.get("duplicate"),
         "existing": result["existing"],
     }
+
+
+@router.get("/submissions/{submission_id}/duplicate")
+def api_duplicate(request: Request, submission_id: str):
+    """Preview or return the stored duplicate decision. GET does not write."""
+    session = _session(request)
+    with db.connection() as conn:
+        submission = bounties.get_submission(submission_id, conn=conn)
+        bounty = bounties.get_bounty(submission["bounty_id"], conn=conn)
+        account_id = session["account"]["account_id"]
+        if account_id != submission["finder_id"] and account_id != bounty["owner_id"]:
+            raise NotFound("submission not found")
+        version_hash = runner.pin_version(bounty["target"])
+        return duplicates.preview(submission_id, version_hash, conn=conn)
 
 
 @router.get("/submissions/{submission_id}/verdict")
@@ -92,14 +112,29 @@ def api_get_verdict(request: Request, submission_id: str):
     except NotFound:
         raise NotFound("submission not found") from None
     verdict = runner.get_verdict(submission_id)
+    payout = payouts.get_payout_for_submission(submission_id)
+    latest_retest = retests.get_latest_retest(submission_id)
     account = session["account"]
     if account["account_id"] == submission["finder_id"]:
         runs = runner.get_runs(submission_id)
-        return {"submission_id": submission_id, "status": submission["status"], "verdict": verdict, "runs": runs}
+        return {
+            "submission_id": submission_id,
+            "status": submission["status"],
+            "verdict": verdict,
+            "runs": runs,
+            "payout": payout,
+            "retest": latest_retest,
+        }
     if account["role"] == "owner":
         bounty = bounties.get_bounty(submission["bounty_id"])
         if bounty["owner_id"] == account["account_id"]:
-            return {"submission_id": submission_id, "status": submission["status"], "verdict": verdict}
+            return {
+                "submission_id": submission_id,
+                "status": submission["status"],
+                "verdict": verdict,
+                "payout": payout,
+                "retest": latest_retest,
+            }
     raise NotFound("submission not found")
 
 
@@ -109,13 +144,22 @@ async def api_patch_retest(request: Request, bounty_id: str):
     accounts.require_role(session["account"], "owner")
     data = await json_or_form(request)
     verify_csrf(request, csrf_supplied(request, data), session)
-    result = bounties.request_patch_retest(
+    result = retests.run_patch_retest(
         bounty_id,
         data.get("submission_id", ""),
         session["account"]["account_id"],
         data.get("patched_version", ""),
     )
-    return JSONResponse(result, status_code=202)
+    return JSONResponse(result, status_code=200)
+
+
+@router.post("/payouts/{verdict_id}")
+async def api_pay_verdict(request: Request, verdict_id: str):
+    session = _session(request)
+    data = await json_or_form(request)
+    verify_csrf(request, csrf_supplied(request, data), session)
+    receipt = payouts.pay_verdict(verdict_id)
+    return {"payout": receipt}
 
 
 @router.get("/audit")

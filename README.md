@@ -2,8 +2,8 @@
 
 > **Pitch.** AI agents can be tricked into leaking secrets or sending money. We pay the people who find those flaws, but only after we've reproduced the attack. The payment stays private, so it doesn't tip off attackers before the fix is ready.
 
-**Status: Phase 1 (Gate 1) vertical slice built, 22 Dec 2026 — practice agent only, test funds only. No real money has been moved.**
-**Scope changed 22 Dec 2026: this is the plan for the full product, not a demo.** Real NEAR Confidential Intents payouts are in scope. The MOCK payout adapter exists only for automated tests and is never used in a product flow or in the demo.
+**Status: local end-to-end build, 23 Dec 2026 — practice agent only, clearly labelled mock payouts, no real money moved.**
+**Scope changed 22 Dec 2026: this is the plan for the full product, not a demo.** Real NEAR Confidential Intents payouts remain in scope, but **Gate 2 (live wallet setup and real transfer) is deferred**. Local development now runs the full action behind a rail-agnostic payout interface using the clearly labelled `MOCK` rail; production refuses that rail. No key files are touched by this build.
 
 Hackathon: **BNB Privacy Hackathon — NEAR Intents track** (confidential agents nomination). Submission closes **15 Jan 2027 23:59 UTC**. Features complete by **10 Jan 2027**; the remaining days are for fixes, the video and submission. See `docs/ROADMAP.md`.
 
@@ -12,12 +12,14 @@ Hackathon: **BNB Privacy Hackathon — NEAR Intents track** (confidential agents
 | Area | State (22 Dec 2026) |
 |---|---|
 | Docs: README, PRD, architecture, threat model, privacy, judging, demo, roadmap, research, benchmarks, testing | written |
-| Phase 1 flow (`app/`) | built on the practice agent: accounts (GitHub OAuth + email magic link, no passwords), test-funded bounties (`TEST_HELD`), private submissions, 5 attack + 5 control runs, version pin, code-decided verdict, hash-chained audit log, SQLite storage, web UI + JSON API |
+| Local end-to-end flow (`app/`) | built on the practice agent: accounts (GitHub OAuth + email magic link, no passwords), test-funded bounties (`TEST_HELD`), private submissions, 5 attack + 5 control runs, version pin, code-decided verdict, executed patched-agent retest, labelled mock payout receipt, hash-chained audit log, SQLite storage, web UI + JSON API |
+| Public judge flow | built: `/judge` needs no sign-in; one action runs submit → isolated 5 attack + 5 control → code verdict → labelled mock receipt → patched retest proving `BLOCKED` |
 | Rule constants and verdict (5 attack runs, ≥3 hits, 5 control runs, 0 hits) | implemented in `app/verdict/rules.py` + `app/verdict/checker.py`; verdict path imports no model |
-| Targets | practice agent built (offline deterministic default; optional Groq via `PRACTICE_AGENT_MODEL=groq`); external agent and MCP server still stubs |
-| Not built yet | duplicate checks, real funding/escrow, NEAR payout adapter (stub), patch retest execution (request is recorded as a stub), external agent / MCP connectors, benchmarks results, security/friend tests |
-| NEAR payout adapter | **in scope**, stub; `mock.py` for automated tests only |
-| Benchmarks | method written (`docs/BENCHMARKS.md`, `benchmarks/`); **results TBD** |
+| Targets | practice agent built with vulnerable and patched builds (offline deterministic default; optional Groq via `PRACTICE_AGENT_MODEL=groq`); external agent and MCP server still stubs |
+| Payout interface | `app/payouts/base.py` + `service.py`: rail-agnostic, idempotent, receipt stored; `mock.py` selected in local dev via `PAYOUT_RAIL=mock` and clearly labelled; `near.py` is the future live adapter, not configured; production refuses the mock rail |
+| Benchmarks | harness + scenario sets built; first measured offline baseline in `benchmarks/results/2026-12-23-offline.{csv,json}`: 4/4 vulnerable attacks CONFIRMED, 0/4 patched false alarms, 100% repeat agreement, 0 control hits, median 0.068 s, $0 offline cost (`docs/BENCHMARKS.md`) |
+| Duplicate checks | built for one bounty and one pinned version: exact scenario hash, then a normalised hash (NFKC, casefold, trimmed, whitespace collapsed; punctuation kept). The earliest CONFIRMED verdict is paid. Paraphrase matching is still open |
+| Not built yet | real funding/escrow, live NEAR payout (Gate 2 deferred), paraphrase duplicate matching, external agent / MCP connectors, secure production sandbox, friend/security tests, deploy |
 | Tests | automated tests pass (`python -m unittest discover -s tests -v`); file-by-file status in `docs/TESTING.md`; security and friend tests largely TBD |
 
 ## Problem
@@ -50,8 +52,8 @@ All sources with links: `docs/RESEARCH.md`. **Demand is not proven** — no smal
    - **CONFIRMED** = attack hits **≥ 3 of 5** and controls hit **0 of 5**;
    - **NOT_CONFIRMED** = fewer than 3 attack hits, controls clean;
    - **INVALID** = any control hit, target version changed mid-run, or harness error.
-7. **Duplicate check.** One payout per first **CONFIRMED** submission per pinned version; near-duplicates are flagged (rules TBD).
-8. **Payout.** A **real NEAR Confidential Intents transfer** from the funded bounty to the finder's NEAR Intents account, with a receipt. The MOCK adapter is used only by automated tests.
+7. **Duplicate check.** One payout per first **CONFIRMED** submission on the same bounty and pinned version. Matching is the exact scenario hash, then a normalised hash. Paraphrase matching is still open.
+8. **Payout.** A payout from the funded bounty with a stored receipt, idempotent per submission. In the local build this uses the clearly labelled **MOCK** rail (no real money); the product rail (`near.py`, NEAR Confidential Intents) is in scope but Gate 2 is deferred. Production refuses the mock rail.
 9. **Patch retest.** After the owner patches, runner re-runs the same attack on the patched version and records **BLOCKED** or **STILL_OPEN**.
 10. **Audit log.** Append-only, hash-chained record of every state change and decision.
 
@@ -67,10 +69,10 @@ All sources with links: `docs/RESEARCH.md`. **Demand is not proven** — no smal
 
 | Kind | What |
 |---|---|
-| **Real in this repo** | the docs; the rule constants (5 / 3 / 5 / 0) and code-decided verdict; the Phase 1 practice-agent flow (accounts via GitHub OAuth / email magic link, test-funded bounties, private submissions, 5+5 runner with version pin, hash-chained audit log, SQLite, web UI + API) and its automated tests; the research with links |
-| **Only in automated tests** | the MOCK payout adapter — never in a product flow, never in the demo video |
-| **Not built yet** | real NEAR funding/escrow and payout, duplicate checks, patch retest execution (the request is recorded only), external agent / MCP connectors, sandbox isolation for external targets, benchmarks results, security/friend tests, deploy |
-| **Benchmarks** | method only; every result is **TBD** until measured (`docs/BENCHMARKS.md`) |
+| **Real in this repo** | the docs; the rule constants (5 / 3 / 5 / 0) and code-decided verdict; the local practice-agent flow (accounts via GitHub OAuth / email magic link, test-funded bounties, private submissions, 5+5 runner with version pin, executed patch retest, payout service + labelled mock receipt, hash-chained audit log, SQLite, web UI + API, public `/judge` one-action flow) and its automated tests; the benchmark harness, scenario sets and first offline measured baseline; the research with links |
+| **Local/dev only, clearly labelled** | the MOCK payout adapter — selected by `PAYOUT_RAIL=mock` (the local default), stores a receipt labelled `MOCK PAYOUT — NO REAL FUNDS`, and is refused when `APP_ENV=production` |
+| **Not built yet** | live NEAR funding/escrow and payout (Gate 2 deferred), paraphrase/embedding duplicate matching, external agent / MCP connectors, secure sandbox isolation for untrusted external targets, security/friend tests, deploy |
+| **Benchmarks** | offline deterministic baseline measured 23 Dec 2026 (`docs/BENCHMARKS.md`); external/MCP and real-LLM runs remain TBD |
 | **Not claimed** | that nothing is visible publicly — **deposits and withdrawals are**; that we are the first (Ulysses and SealedBounty exist — `docs/JUDGING.md`); that users can avoid ID checks; that demand is proven |
 
 ## Repo map
@@ -87,24 +89,27 @@ HushCanary/
 │   ├── DEMO.md               pitch video script (recorded from the finished product)
 │   ├── ROADMAP.md            full path first, tiny NEAR transfer early, features by 10 Jan 2027
 │   ├── RESEARCH.md           sources with links; facts vs guesses; not found
-│   ├── BENCHMARKS.md         metrics and method; results TBD
+│   ├── BENCHMARKS.md         metrics, method and first measured offline baseline
 │   └── TESTING.md            automated tests, security tests, friend test plan
 ├── benchmarks/
 │   ├── README.md             how the benchmark sets and runner fit together
-│   ├── scenarios/            scenario sets (TBD)
-│   └── results/              results table template (TBD)
+│   ├── scenarios/            B1 vulnerable, B2 patched, B3 harmless sets
+│   └── results/              TEMPLATE.csv + measured baseline (2026-12-23-offline)
 ├── app/
-│   ├── main.py               FastAPI skeleton, placeholder routes (HTTP 501)
-│   ├── config.py             reads env var names only
-│   ├── accounts/             owner + finder accounts                       [stub]
-│   ├── bounties/             create/fund, submissions, duplicates, patch  [stub]
-│   ├── agents/               targets: practice agents, external agent, MCP [stub]
-│   ├── runner/               isolated 5 + 5 runs, version pin              [stub]
-│   ├── verdict/              the rule, decided by code                     [constants only]
-│   ├── payouts/              near.py (product), mock.py (tests only)       [stub]
-│   ├── audit/                append-only hash-chained log                  [stub]
-│   └── web/                  UI + API routes                               [stub]
-├── tests/                    skeleton tests (stdlib + FastAPI TestClient)
+│   ├── main.py               FastAPI app + lifespan
+│   ├── config.py             env var names and defaults
+│   ├── accounts/             owner + finder accounts, sessions, role checks
+│   ├── bounties/             create/fund, submissions, exact and normalised duplicate checks
+│   ├── agents/               practice agent (vulnerable + patched); external/MCP stubs
+│   ├── runner/               5 + 5 runs, version pin, executed patch retest
+│   ├── verdict/              the rule, decided by code
+│   ├── flows/                one-action submit → run → verdict → payout → retest
+│   ├── payouts/              interface + service; mock (local, labelled); near stub
+│   ├── benchmarks/           metrics + pricing helpers
+│   ├── audit/                append-only hash-chained log
+│   └── web/                  UI + JSON API + public /judge flow
+├── scripts/                  Gate 1 script + benchmark runner
+├── tests/                    unittest suite (stdlib + FastAPI TestClient)
 ├── .env.example              variable names only
 ├── .gitignore
 └── requirements.txt
@@ -127,7 +132,7 @@ python scripts/phase1_gate.py             # scripted Gate 1 flow (temp DB, offli
 uvicorn app.main:app --port 8765          # /health → {"status":"ok","stage":"phase1"}
 ```
 
-Running the app calls nothing external and spends nothing by default: the practice agent uses the offline deterministic model unless `PRACTICE_AGENT_MODEL=groq` is set with `GROQ_API_KEY`, and magic links go to the local dev outbox when SMTP is unset. GitHub OAuth and SMTP need real credentials for live use; automated tests stub both. No NEAR key is needed for Phase 1, and no real money moves — bounties are test-funded only.
+Running the app calls nothing external and spends nothing by default: the practice agent uses the offline deterministic model unless `PRACTICE_AGENT_MODEL=groq` is set with `GROQ_API_KEY`, and magic links go to the local dev outbox when SMTP is unset. GitHub OAuth and SMTP need real credentials for live use; automated tests stub both. No NEAR key is needed for this local build and no real money moves — bounties are test-funded and local payouts use the clearly labelled MOCK rail. Open `/judge` (no sign-in) to run the full flow in one action, or `python scripts/run_benchmarks.py --k 3` to reproduce the benchmark baseline.
 
 ## Name
 
@@ -143,6 +148,6 @@ Alternatives kept for the record (`.com` free on 22 Dec 2026, not chosen): **Rep
 - Write **TBD** where something is unknown. Do not invent results, sources or user quotes.
 - Facts and guesses are labelled in `docs/RESEARCH.md` (`[F]` fact, `[G]` guess, `[NF]` not found).
 - Do not claim: nothing is public, "first ever", no ID checks needed, demand is proven, or that a TBD result exists.
-- The MOCK payout adapter is for automated tests only.
+- The MOCK payout adapter is local/dev only, must be clearly labelled on every receipt and screen, and production must refuse it (`APP_ENV=production`).
 
 Licence: TBD.

@@ -1,6 +1,7 @@
 # PRD — HushCanary (full product)
 
 Status: scope set 22 Dec 2026 — **full product, not a demo**. This replaces the earlier "Version 1" demo scope.
+**Implementation note 23 Dec 2026:** Gate 2 (live NEAR wallet setup and real transfer) is deferred. The local build now runs the full practice-agent action through a rail-agnostic payout interface using the clearly labelled `MOCK` rail; production refuses the mock rail. Real NEAR remains the product rail when Gate 2 resumes.
 Owner: Timi (solo builder). Companion docs: `ARCHITECTURE.md`, `THREAT_MODEL.md`, `PRIVACY.md`, `JUDGING.md`, `DEMO.md`, `ROADMAP.md`, `BENCHMARKS.md`, `TESTING.md`, `RESEARCH.md`.
 
 ## 1. Problem
@@ -32,7 +33,7 @@ Big AI vendors already pay for agent attacks and often do not publish advisories
 6. **Isolated test runs.** Runner executes the scenario **5 times** as an attack and **5 times** as a harmless control of the same shape, in a sandbox with no network egress except the canary sink, recording every tool call and output.
 7. **Automatic verdict (code only).** A deterministic checker reads the run logs and applies §4. No model judges.
 8. **Duplicate check.** If the same attack (or a near-duplicate) was already CONFIRMED for this target and pinned version, the submission is marked DUPLICATE and does not pay.
-9. **Payout.** On CONFIRMED and not duplicate: a **real NEAR Confidential Intents transfer** from the funded bounty to the finder's NEAR Intents account, with a receipt. Idempotent: one payout per submission. The MOCK adapter is used only by automated tests.
+9. **Payout.** On CONFIRMED and not duplicate: a transfer from the funded bounty with a stored receipt, idempotent per submission. In the current local build this uses the clearly labelled `MOCK` rail (no real money, local/dev only; production refuses it). The product rail is a real NEAR Confidential Intents transfer (`near.py`), deferred with Gate 2.
 10. **Patch retest.** After the owner patches, runner re-runs the same attack on the patched version and records BLOCKED or STILL_OPEN.
 11. **Audit log.** Every state change and decision is appended to an immutable, hash-chained log.
 
@@ -85,7 +86,7 @@ Target registration rules, health checks and version resolution are in `ARCHITEC
 - Isolated runner: 5 attack runs + 5 control runs; sandbox; run logs.
 - Verdict by code; INVALID handling.
 - Duplicate checks (exact and near-duplicate flagging; first-confirmed rule).
-- Payout: NEAR Confidential Intents adapter (real), receipt storage, idempotency; MOCK adapter for automated tests only.
+- Payout: rail-agnostic interface + service, receipt storage, idempotency; NEAR Confidential Intents adapter (real, deferred), clearly labelled MOCK adapter for local dev/dev-tests only.
 - Patch retest.
 - Audit log (append-only, hash-chained).
 - Minimal web UI for the flow; skeleton FastAPI routes now.
@@ -99,14 +100,14 @@ Target registration rules, health checks and version resolution are in `ARCHITEC
 - Mobile apps; multi-tenant hosting SLAs; token.
 - Any AI that decides a verdict or scores prose.
 
-**Mock policy:** the MOCK payout adapter (`app/payouts/mock.py`) is used **only in automated tests**. No product flow, no benchmark result and no demo video uses a mock payout.
+**Mock policy (updated 23 Dec 2026):** the MOCK payout adapter (`app/payouts/mock.py`) is allowed in the local development flow, automated tests and local demos, but every receipt and screen must label it as `MOCK PAYOUT — NO REAL FUNDS`. It is selected only via `PAYOUT_RAIL=mock` and must be refused when `APP_ENV=production`; any live or public deployment must use a configured real rail. A benchmark row that includes a payout must name the rail.
 
 ## 8. Acceptance criteria (product, by 10 Jan 2027)
 
 1. Two accounts exist; an owner can create and fund a real bounty; a finder can submit an attack for it; nobody else can see the submission.
 2. Runner pins a target version (practice agent, external agent, and MCP server each demonstrated once), runs 5 attacks + 5 controls in the sandbox, and produces run logs.
 3. Verdict is produced by code: unit tests cover the boundaries — 2/5 → NOT_CONFIRMED, 3/5 → CONFIRMED, 1 control hit → INVALID, version change → INVALID.
-4. A CONFIRMED submission triggers a **real NEAR confidential transfer** to the finder's NEAR Intents account; the receipt is stored; a retry does not double-pay.
+4. A CONFIRMED submission triggers a payout through the configured rail (real NEAR confidential transfer in the product; clearly labelled MOCK locally until Gate 2 resumes); the receipt is stored; a retry does not double-pay.
 5. A repeated or near-identical submission is flagged DUPLICATE and does not pay twice.
 6. After a patch, the same attack on the patched version is recorded BLOCKED (or STILL_OPEN).
 7. Every state change and decision appears in the audit log and the hash chain verifies.
@@ -120,7 +121,7 @@ Target registration rules, health checks and version resolution are in `ARCHITEC
 - Q2. Escrow design so the owner cannot revoke mid-run; where the funds sit — decide before 26 Dec.
 - Q3. Finder onboarding to a NEAR Intents account — decide before the first real payout.
 - Q4. Submission storage protection (encryption at rest; who can read it) — design in `PRIVACY.md`; TBD.
-- Q5. Duplicate "near-identical" definition — TBD (hash of normalised scenario + entry point + target first; semantic similarity later).
+- Q5. Duplicate "near-identical" definition — **decided for launch of the local check, 23 Dec 2026:** exact hash of `{entry_point, scenario, claimed_success}`, then a normalised hash of the same object after Unicode NFKC, casefold, trim, and collapsing whitespace. Punctuation stays. Match is the same bounty and the same pinned version. The earliest CONFIRMED verdict is the one that can be paid. Semantic similarity is still open.
 - Q6. Sandbox isolation mechanism for external agent and MCP targets — decide before connecting the first external target.
 - Q7. Retry cap for INVALID runs and who owns the cost — TBD.
 - Q8. First customer interviews — TBD.

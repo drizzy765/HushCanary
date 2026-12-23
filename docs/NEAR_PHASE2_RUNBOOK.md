@@ -1,9 +1,11 @@
 # Phase 2 Runbook — tiny real NEAR confidential transfer (Gate 2)
 
 Status: Phase A (offline tooling + tests) built and verified 23 Dec 2026. The live
-steps below have **not** been run yet; no real money has moved. The NEAR Agent API is
-an experimental, mainnet-only beta (you can lose assets). Nothing here is product
-code yet: `app/payouts/near.py` stays a stub until Phase 3.
+steps below have **not** been run yet; no real money has moved. **Gate 2 is deferred
+as of 23 Dec 2026 by owner decision; do not run live steps or touch key files until
+resumed.** The NEAR Agent API is an experimental, mainnet-only beta (you can lose
+assets). `app/payouts/near.py` conforms to the payout interface but stays
+unconfigured until the live rail is implemented.
 
 Gate 2 passes only when we have: one recorded real confidential transfer, its
 receipt, the amount — plus a yes/no on "can a new finder be paid privately" and on

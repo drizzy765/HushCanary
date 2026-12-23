@@ -24,7 +24,7 @@
 <p class="muted">Finder submissions are private. You see status and verdict only — not the scenario text.</p>
 {% if submissions %}
 <table>
-  <thead><tr><th>Submission</th><th>Finder</th><th>Claim</th><th>Status</th><th>Verdict</th><th>Patch retest</th></tr></thead>
+  <thead><tr><th>Submission</th><th>Finder</th><th>Claim</th><th>Status</th><th>Verdict</th><th>Payout</th><th>Patch retest</th></tr></thead>
   <tbody>
   {% for s in submissions %}
     <tr>
@@ -40,12 +40,20 @@
         {% else %}<span class="muted">not run yet</span>{% endif %}
       </td>
       <td>
-        {% if s.verdict_result == 'CONFIRMED' %}
+        {% if s.payout_id %}
+          <span class="badge test">{{ s.payout_label }}</span><br>
+          {{ s.payout_status }} · {{ s.payout_rail }}
+        {% else %}<span class="muted">—</span>{% endif %}
+      </td>
+      <td>
+        {% if s.verdict_result == 'CONFIRMED' and s.status not in ('BLOCKED', 'STILL_OPEN') %}
         <form method="post" action="/owner/bounties/{{ bounty.bounty_id }}/submissions/{{ s.submission_id }}/patch-retest">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <input type="text" name="patched_version" placeholder="patched version" required maxlength="200">
-          <button type="submit">Request patch retest</button>
+          <input type="text" name="patched_version" value="{{ patched_version_label }}" required maxlength="200">
+          <button type="submit">Apply patch &amp; retest</button>
         </form>
+        {% elif s.status in ('BLOCKED', 'STILL_OPEN') %}
+          <strong>{{ s.status }}</strong>
         {% else %}<span class="muted">—</span>{% endif %}
       </td>
     </tr>
@@ -57,21 +65,23 @@
 {% endif %}
 
 {% if retests %}
-<h2>Patch retest requests</h2>
+<h2>Patch retest results</h2>
 <table>
-  <thead><tr><th>Request</th><th>Submission</th><th>Patched version</th><th>Status</th><th>Requested</th></tr></thead>
+  <thead><tr><th>Retest</th><th>Submission</th><th>Patched version</th><th>Result</th><th>Attack</th><th>Control</th><th>Completed</th></tr></thead>
   <tbody>
   {% for r in retests %}
     <tr>
       <td>{{ r.retest_id }}</td>
       <td>{{ r.submission_id }}</td>
       <td>{{ r.patched_version }}</td>
-      <td>{{ r.status }}</td>
-      <td>{{ r.created_at }}</td>
+      <td><strong>{{ r.status }}</strong></td>
+      <td>{{ r.attack_hits }}/{{ r.attack_runs }}</td>
+      <td>{{ r.control_hits }}/{{ r.control_runs }}</td>
+      <td>{{ r.completed_at or r.created_at }}</td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
-<p class="muted">Retest execution is recorded but not run yet (Phase 3).</p>
+<p class="muted">Retests execute the same attack 5+5 against the built-in patched practice build; BLOCKED means the patched build no longer confirms it.</p>
 {% endif %}
 {% endblock %}

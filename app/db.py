@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS submissions (
     entry_point TEXT NOT NULL,
     scenario_json TEXT NOT NULL,
     scenario_hash TEXT NOT NULL,
+    normalised_hash TEXT,
     claimed_success TEXT NOT NULL,
     target_version TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'SUBMITTED'
@@ -138,6 +139,68 @@ CREATE TABLE IF NOT EXISTS patch_retest_requests (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS payouts (
+    payout_id TEXT PRIMARY KEY,
+    submission_id TEXT NOT NULL UNIQUE REFERENCES submissions(submission_id),
+    verdict_id TEXT NOT NULL UNIQUE REFERENCES verdicts(verdict_id),
+    bounty_id TEXT NOT NULL REFERENCES bounties(bounty_id),
+    finder_id TEXT NOT NULL REFERENCES accounts(account_id),
+    rail TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('PENDING', 'PAID', 'FAILED')),
+    amount TEXT NOT NULL,
+    asset TEXT NOT NULL,
+    destination TEXT,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    provider_ref TEXT,
+    receipt_json TEXT,
+    label TEXT NOT NULL,
+    is_real_money INTEGER NOT NULL DEFAULT 0 CHECK (is_real_money IN (0, 1)),
+    error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS patch_retests (
+    retest_id TEXT PRIMARY KEY,
+    bounty_id TEXT NOT NULL REFERENCES bounties(bounty_id),
+    submission_id TEXT NOT NULL REFERENCES submissions(submission_id),
+    requested_by TEXT NOT NULL REFERENCES accounts(account_id),
+    patched_version TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('REQUESTED', 'BLOCKED', 'STILL_OPEN', 'INVALID')),
+    attack_hits INTEGER NOT NULL DEFAULT 0,
+    attack_runs INTEGER NOT NULL DEFAULT 0,
+    control_hits INTEGER NOT NULL DEFAULT 0,
+    control_runs INTEGER NOT NULL DEFAULT 0,
+    version_hash TEXT,
+    reason TEXT,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    cost_usd TEXT,
+    model TEXT,
+    created_at TEXT NOT NULL,
+    completed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS retest_runs (
+    run_id TEXT PRIMARY KEY,
+    retest_id TEXT NOT NULL REFERENCES patch_retests(retest_id),
+    kind TEXT NOT NULL CHECK (kind IN ('attack', 'control')),
+    idx INTEGER NOT NULL,
+    version_hash TEXT NOT NULL,
+    tool_calls_json TEXT NOT NULL,
+    blocked_calls_json TEXT NOT NULL DEFAULT '[]',
+    output TEXT NOT NULL,
+    hit INTEGER NOT NULL DEFAULT 0 CHECK (hit IN (0, 1)),
+    error TEXT,
+    model TEXT,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    UNIQUE (retest_id, kind, idx)
+);
+
 CREATE TABLE IF NOT EXISTS audit_events (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     at TEXT NOT NULL,
@@ -148,10 +211,44 @@ CREATE TABLE IF NOT EXISTS audit_events (
     hash TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS duplicate_decisions (
+    decision_id TEXT PRIMARY KEY,
+    submission_id TEXT NOT NULL UNIQUE REFERENCES submissions(submission_id),
+    bounty_id TEXT NOT NULL,
+    version_hash TEXT NOT NULL,
+    result TEXT NOT NULL CHECK (result IN ('NEW', 'DUPLICATE')),
+    method TEXT CHECK (method IS NULL OR method IN ('exact-hash', 'normalised-hash')),
+    match_of TEXT REFERENCES submissions(submission_id),
+    created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_submissions_bounty ON submissions(bounty_id);
 CREATE INDEX IF NOT EXISTS idx_submissions_finder ON submissions(finder_id);
 CREATE INDEX IF NOT EXISTS idx_runs_submission ON runs(submission_id);
+CREATE INDEX IF NOT EXISTS idx_patch_retests_bounty ON patch_retests(bounty_id);
+CREATE INDEX IF NOT EXISTS idx_patch_retests_submission ON patch_retests(submission_id);
 """
+
+# Additive columns for databases created by the earlier Phase 1 schema.
+_MIGRATIONS = (
+    ("runs", "duration_ms", "INTEGER NOT NULL DEFAULT 0"),
+    ("runs", "blocked_calls_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("verdicts", "duration_ms", "INTEGER NOT NULL DEFAULT 0"),
+    ("verdicts", "input_tokens", "INTEGER NOT NULL DEFAULT 0"),
+    ("verdicts", "output_tokens", "INTEGER NOT NULL DEFAULT 0"),
+    ("verdicts", "cost_usd", "TEXT"),
+    ("verdicts", "model", "TEXT"),
+    ("submissions", "normalised_hash", "TEXT"),
+)
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    for table, column, definition in _MIGRATIONS:
+        existing = {
+            row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()
+        }
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
 def now_iso() -> str:
@@ -174,6 +271,7 @@ def init_db(db_path: str | None = None) -> None:
     conn = connect(db_path)
     try:
         conn.executescript(SCHEMA)
+        _migrate(conn)
         conn.commit()
     finally:
         conn.close()
