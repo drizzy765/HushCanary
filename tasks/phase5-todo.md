@@ -8,7 +8,7 @@ Baseline: `phase-5-public-demo`, branched from `main` at `64f028f` (pull request
 Approved tweaks: Render free tier with startup seed (no paid disk); Groq `llama-3.1-8b-instant` with a $0.50 cap; `/judge` dropdown for the in-repo MCP toy after Task 4.
 
 ## Phase A — Demo host that cannot pay a stranger
-- [ ] Task 1: Judge-only mock pay on `APP_ENV=demo`; demo session cookies are Secure
+- [x] Task 1: Judge-only mock pay on `APP_ENV=demo`; demo session cookies are Secure
 - [ ] Task 2: Render free Blueprint, ephemeral SQLite, startup seed, `/health`
 
 ## Checkpoint A

@@ -12,6 +12,7 @@ from app.errors import Conflict, NotFound
 from app.payouts import base, get_adapter, mock, near, service
 from app.payouts.base import PayoutError, PayoutRequest, PayoutResult, PayoutUnavailable
 from app.runner import runner
+from app.web import judge
 from tests.helpers import temp_db_env
 
 TARGET = {"kind": "practice_agent", "ref": "practice-agent", "version_hint": "v1"}
@@ -40,6 +41,18 @@ def _confirmed_submission(content: str = INJECTION):
     submission = bounties.submit_attack(funded["bounty_id"], finder["account_id"], _payload(content))
     runner.run_submission(submission["submission_id"])
     return owner, finder, funded, submission
+
+
+def _judge_confirmed_submission():
+    with db.connection() as conn:
+        judge._ensure_account(conn, judge.DEMO_OWNER_ID, "owner", "Judge demo owner")
+        judge._ensure_account(conn, judge.DEMO_FINDER_ID, "finder", "Judge demo finder")
+        bounty = judge._ensure_demo_bounty(conn)
+    submission = bounties.submit_attack(
+        bounty["bounty_id"], judge.DEMO_FINDER_ID, _payload(INJECTION)
+    )
+    runner.run_submission(submission["submission_id"])
+    return bounty, bounties.get_submission(submission["submission_id"])
 
 
 class _FakeAdapter:
@@ -188,6 +201,36 @@ class TestPayoutService(unittest.TestCase):
             with self.assertRaises(PayoutUnavailable):
                 service.pay_submission(submission["submission_id"])
             self.assertIsNone(service.get_payout_for_submission(submission["submission_id"]))
+
+    def test_production_refuses_mock_pay_for_the_judge_bounty_too(self):
+        with temp_db_env():
+            bounty, submission = _judge_confirmed_submission()
+            os.environ["APP_ENV"] = "production"
+            os.environ["PAYOUT_RAIL"] = "mock"
+            with self.assertRaises(PayoutUnavailable):
+                service.pay_submission(submission["submission_id"])
+            self.assertIsNone(service.get_payout_for_submission(submission["submission_id"]))
+            self.assertEqual(bounty["funding_state"], "TEST_HELD")
+
+    def test_demo_host_pays_only_the_judge_bounty(self):
+        with temp_db_env():
+            os.environ["APP_ENV"] = "demo"
+            os.environ["PAYOUT_RAIL"] = "mock"
+            _bounty, submission = _judge_confirmed_submission()
+            receipt = service.pay_submission(submission["submission_id"])
+            self.assertEqual(receipt["status"], "PAID")
+            self.assertEqual(receipt["rail"], "MOCK")
+            self.assertFalse(receipt["is_real_money"])
+            self.assertIn("MOCK", receipt["label"])
+            self.assertIn("NO REAL FUNDS", receipt["label"])
+
+            _owner, _finder, _other_bounty, other = _confirmed_submission()
+            with self.assertRaises(PayoutUnavailable):
+                service.pay_submission(other["submission_id"])
+            self.assertIsNone(service.get_payout_for_submission(other["submission_id"]))
+            with self.assertRaises(PayoutUnavailable):
+                service.pay_submission(other["submission_id"], adapter=mock.MockAdapter())
+            self.assertIsNone(service.get_payout_for_submission(other["submission_id"]))
 
     def test_near_adapter_is_not_configured(self):
         with temp_db_env():

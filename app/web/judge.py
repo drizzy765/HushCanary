@@ -10,7 +10,7 @@ from app import db
 from app.agents.model import model_identity
 from app.audit import log as audit
 from app.bounties import bounty as bounties
-from app.bounties.duplicates import JUDGE_DEMO_FINDER_ID
+from app.bounties.duplicates import JUDGE_DEMO_FINDER_ID, JUDGE_DEMO_OWNER_ID
 from app.errors import AppError, NotFound, ValidationError
 from app.flows import attack as flow
 from app.payouts import service as payouts
@@ -19,7 +19,7 @@ from app.web.common import form_data, redirect, render, verify_csrf
 
 router = APIRouter()
 
-DEMO_OWNER_ID = "acc_judge_owner"
+DEMO_OWNER_ID = JUDGE_DEMO_OWNER_ID
 DEMO_FINDER_ID = JUDGE_DEMO_FINDER_ID
 DEMO_TARGET = {"kind": "practice_agent", "ref": "practice-agent", "version_hint": "v1"}
 DEMO_REWARD = {"amount": "25", "asset": "USDC"}

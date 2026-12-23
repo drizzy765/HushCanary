@@ -15,6 +15,7 @@ from app.audit import log as audit
 from app.bounties import bounty as bounties
 
 JUDGE_DEMO_FINDER_ID = "acc_judge_finder"
+JUDGE_DEMO_OWNER_ID = "acc_judge_owner"
 EXACT_HASH = "exact-hash"
 NORMALISED_HASH = "normalised-hash"
 CONFIRMED_FAMILY = (

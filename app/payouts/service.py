@@ -11,12 +11,12 @@ import json
 import secrets
 import sqlite3
 
-from app import db
+from app import config, db
 from app.audit import log as audit
 from app.bounties import duplicates
 from app.errors import AppError, Conflict, NotFound
 from app.payouts import get_adapter
-from app.payouts.base import PayoutAdapter, PayoutError, PayoutRequest
+from app.payouts.base import PayoutAdapter, PayoutError, PayoutRequest, PayoutUnavailable
 
 FUNDED_STATES = ("TEST_HELD", "HELD")
 
@@ -97,6 +97,25 @@ def _stage_payout(fn, conn: sqlite3.Connection | None, db_path: str | None):
         owned.close()
 
 
+def _refuse_demo_mock_unless_judge(adapter: PayoutAdapter, submission, bounty) -> None:
+    """Demo may show a labelled mock receipt for the public judge bounty only.
+
+    Production never reaches this with a mock adapter: get_adapter() already
+    refuses that rail. A real-money adapter is left for its own send() path.
+    """
+    if not config.is_demo() or adapter.is_real_money:
+        return
+    judge_bounty = (
+        submission["finder_id"] == duplicates.JUDGE_DEMO_FINDER_ID
+        and bounty["owner_id"] == duplicates.JUDGE_DEMO_OWNER_ID
+        and bounty["funding_state"] == "TEST_HELD"
+    )
+    if not judge_bounty:
+        raise PayoutUnavailable(
+            "the demo host pays only the public judge bounty on the labelled mock rail"
+        )
+
+
 def pay_submission(
     submission_id: str,
     *,
@@ -139,6 +158,8 @@ def pay_submission(
         if decision["result"] == "DUPLICATE":
             duplicates.mark_duplicate(submission_id, decision, actor="system", conn=c)
             return {"kind": "duplicate"}
+
+        _refuse_demo_mock_unless_judge(selected, submission, bounty)
 
         chosen_destination = destination
         if chosen_destination is None and not selected.is_real_money:

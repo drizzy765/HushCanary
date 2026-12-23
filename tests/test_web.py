@@ -335,6 +335,27 @@ class TestSessionCookies(unittest.TestCase):
                 self.assertIn("HttpOnly", issued)
                 self.assertIn("SameSite=lax", issued)
 
+    def test_demo_session_cookie_is_secure_even_if_the_flag_is_off(self):
+        with temp_db_env() as tmp:
+            os.environ["APP_ENV"] = "demo"
+            os.environ["SESSION_COOKIE_SECURE"] = "0"
+            self.assertTrue(config.is_demo())
+            self.assertTrue(config.session_cookie_secure())
+            with _https_client() as setup:
+                _login_new(setup, tmp, "owner@example.test", "owner", "Owner One")
+            with _https_client() as client:
+                page = client.get("/login")
+                started = client.post(
+                    "/auth/email/start",
+                    data={"email": "owner@example.test", "csrf_token": _csrf(page.text)},
+                )
+                self.assertEqual(started.status_code, 303)
+                verified = client.get(last_magic_link(tmp))
+                self.assertEqual(verified.status_code, 303)
+                issued = verified.headers["set-cookie"]
+                self.assertIn("Secure", issued)
+                self.assertIn("HttpOnly", issued)
+
 
 class TestRolesAndPrivacy(unittest.TestCase):
     def test_role_checks_and_idor(self):

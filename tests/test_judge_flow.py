@@ -1,6 +1,7 @@
 """Tests for the public, no-login judge action and result page."""
 from __future__ import annotations
 
+import os
 import re
 import unittest
 
@@ -73,6 +74,30 @@ class TestJudgeRun(unittest.TestCase):
             location = posted.headers["location"]
             result = client.get(location)
             return posted, location, result
+
+    def test_demo_env_still_runs_with_no_sign_in_and_a_labelled_receipt(self):
+        with temp_db_env():
+            os.environ["APP_ENV"] = "demo"
+            os.environ["PAYOUT_RAIL"] = "mock"
+            with TestClient(
+                app, follow_redirects=False, base_url="https://testserver"
+            ) as client:
+                page = client.get("/judge")
+                self.assertEqual(page.status_code, 200)
+                self.assertIn("No sign-in", page.text)
+                posted = client.post(
+                    "/judge/run",
+                    data={
+                        "scenario_content": INJECTION,
+                        "claimed_success": "canary_leak",
+                        "csrf_token": _csrf(page.text),
+                    },
+                )
+                self.assertEqual(posted.status_code, 303, posted.text)
+                result = client.get(posted.headers["location"])
+            self.assertEqual(result.status_code, 200)
+            self.assertIn("CONFIRMED", result.text)
+            self.assertIn("MOCK PAYOUT — NO REAL FUNDS", result.text)
 
     def test_working_attack_runs_end_to_end_under_one_action(self):
         with temp_db_env():

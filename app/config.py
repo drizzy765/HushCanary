@@ -43,12 +43,12 @@ def public_base_url() -> str:
 
 
 def session_cookie_secure() -> bool:
-    """Secure cookies in production, or sooner when SESSION_COOKIE_SECURE is set.
+    """Secure cookies in production and on the public demo host.
 
-    Local http://127.0.0.1 and the public /judge demo stay usable without it.
-    Production cannot turn the flag off.
+    Local http://127.0.0.1 stays usable without the Secure flag.
+    Production and demo cannot turn the flag off.
     """
-    if is_production():
+    if is_production() or is_demo():
         return True
     return _flag("SESSION_COOKIE_SECURE", False)
 
@@ -134,6 +134,11 @@ def app_env() -> str:
 
 def is_production() -> bool:
     return app_env() in {"production", "prod"}
+
+
+def is_demo() -> bool:
+    """Public Render host. It is not production and cannot pay owner bounties."""
+    return app_env() == "demo"
 
 
 def payout_rail() -> str:
