@@ -1,0 +1,38 @@
+# Phase 5 Todo — Public demo, real headline, external and MCP targets
+
+Acceptance criteria and verification per task are in `tasks/phase5-plan.md`.
+Gate 2 (`tasks/phase2-todo.md` tasks 5–9) stays deferred. Do not overwrite that list.
+
+Baseline: `phase-5-public-demo`, branched from `main` at `64f028f` (pull request #4 merged). No key files. The branch does not track `origin/main`.
+
+Approved tweaks: Render free tier with startup seed (no paid disk); Groq `llama-3.1-8b-instant` with a $0.50 cap; `/judge` dropdown for the in-repo MCP toy after Task 4.
+
+## Phase A — Demo host that cannot pay a stranger
+- [ ] Task 1: Judge-only mock pay on `APP_ENV=demo`; demo session cookies are Secure
+- [ ] Task 2: Render free Blueprint, ephemeral SQLite, startup seed, `/health`
+
+## Checkpoint A
+- [ ] Demo mock-pay tests and production refusal tests pass
+- [ ] `python -m compileall -q app tests` is clean
+- [ ] `render.yaml` is `plan: free` with no disk; startup seed is tested
+- [ ] Review with the user before the external-agent connector
+
+## Phase B — One external fixture and the MCP toy
+- [ ] Task 3: Allowlisted external agent, one fixture, no URL on the public form
+- [ ] Task 4: In-repo MCP toy on stdio; poisoned tool text does not change the verdict
+- [ ] Task 5: `/judge` dropdown — practice agent or the MCP toy; no URL or command field
+
+## Checkpoint B
+- [ ] Practice-agent `/judge` still passes with no sign-in
+- [ ] One external suite and one MCP suite each produce a code verdict
+- [ ] Review before the Groq pass
+
+## Phase C — Headline and the docs
+- [ ] Task 6: B4, B5, and one Groq k=3 pass (`llama-3.1-8b-instant`, backoff, stop before $0.50)
+- [ ] Task 7: PRD Q6, TESTING S4/S5 partial, README and JUDGING cite measured files
+
+## Checkpoint C — Phase 5
+- [ ] Full suite passes; Ubuntu CI on the Phase 5 pull request is green
+- [ ] Offline baseline file is unchanged; Groq headline is quoted only from its results file
+- [ ] Public URL is filled in only after the Render Blueprint exists
+- [ ] Gate 2 tasks 5–9 still unchecked
