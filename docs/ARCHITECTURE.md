@@ -1,6 +1,6 @@
 # Architecture — HushCanary (full product)
 
-Status: local end-to-end build 23 Dec 2026 on the practice agent. A public `/judge` flow runs submit → 5+5 → code verdict → labelled mock payout receipt → executed patched-agent retest in one action. Payouts go through a rail-agnostic service with a local mock adapter. Duplicate checks (exact hash, then normalised hash) block a second payout on the same bounty and pinned version. Live NEAR (`near.py`) is deferred, external/MCP connectors remain stubs, and no real money moves.
+Status: local end-to-end build 23 Dec 2026 on the practice agent. A public `/judge` flow runs submit → 5+5 → code verdict → labelled mock payout receipt → executed patched-agent retest in one action. Payouts go through a rail-agnostic service with a local mock adapter. Duplicate checks (exact hash, then normalised hash) block a second payout on the same bounty and pinned version. A run whose output exceeds 16 KiB, or whose wall clock passes 45 seconds, is a harness error and the verdict is INVALID. Live NEAR (`near.py`) is deferred, external/MCP connectors remain stubs, and no real money moves.
 
 ## 1. Overview
 
@@ -193,7 +193,7 @@ Target version pinning: practice agent → image digest; external agent → vers
 
 - Python 3.13 (present on the machine), FastAPI 0.168.2, Pydantic 2.14.4, httpx, uvicorn (versions seen 22 Dec 2026).
 - Storage: one local SQLite file under `data/local/` (git-ignored) for accounts, bounties, submissions, duplicate decisions, runs, verdicts, payouts, patch retests, retest runs, audit. `db.init_db()` adds new tables/columns to Phase 1 databases.
-- No queues, no Docker required locally. The practice agent runs in-process with a fresh agent and canary sink per run; OS-level sandboxing for untrusted external/MCP targets remains TBD and out of scope for this local phase.
+- No queues, no Docker required locally. The practice agent runs in-process with a fresh agent and canary sink per run. Each run is capped at 16 KiB of stored output and 45 seconds, checked between tool steps; one Groq HTTP call still uses its 30-second client timeout. OS-level sandboxing for untrusted external/MCP targets remains TBD and out of scope for this local phase.
 - Configuration names only: see `.env.example`.
 
 ## 8. Not built

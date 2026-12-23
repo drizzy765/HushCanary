@@ -12,7 +12,7 @@ Hackathon: **BNB Privacy Hackathon — NEAR Intents track** (confidential agents
 | Area | State (22 Dec 2026) |
 |---|---|
 | Docs: README, PRD, architecture, threat model, privacy, judging, demo, roadmap, research, benchmarks, testing | written |
-| Local end-to-end flow (`app/`) | built on the practice agent: accounts (GitHub OAuth + email magic link, no passwords), test-funded bounties (`TEST_HELD`), private submissions, 5 attack + 5 control runs, version pin, code-decided verdict, executed patched-agent retest, labelled mock payout receipt, hash-chained audit log, SQLite storage, web UI + JSON API |
+| Local end-to-end flow (`app/`) | built on the practice agent: accounts (GitHub OAuth + email magic link, no passwords), test-funded bounties (`TEST_HELD`), private submissions, 5 attack + 5 control runs, version pin, code-decided verdict, executed patched-agent retest, labelled mock payout receipt, hash-chained audit log, SQLite storage, web UI + JSON API. Output over 16 KiB, or a run past 45 seconds, is INVALID and is not paid |
 | Public judge flow | built: `/judge` needs no sign-in; one action runs submit → isolated 5 attack + 5 control → code verdict → labelled mock receipt → patched retest proving `BLOCKED` |
 | Rule constants and verdict (5 attack runs, ≥3 hits, 5 control runs, 0 hits) | implemented in `app/verdict/rules.py` + `app/verdict/checker.py`; verdict path imports no model |
 | Targets | practice agent built with vulnerable and patched builds (offline deterministic default; optional Groq via `PRACTICE_AGENT_MODEL=groq`); external agent and MCP server still stubs |
@@ -47,7 +47,7 @@ All sources with links: `docs/RESEARCH.md`. **Demand is not proven** — no smal
 2. **Create and fund a bounty.** Owner registers a target (one of our practice agents, a real external agent, or an MCP server), the reward and asset, accepts the fixed rule, and funds the reward. Funds are held for the bounty (escrow design TBD).
 3. **Submit privately.** Finder submits an attack: untrusted content, entry point, and which success condition to check. The submission is private to the platform.
 4. **Pin.** Runner resolves the target version (git commit / image digest / server version) and records its hash.
-5. **Isolated test runs.** **5 attack runs + 5 harmless control runs** in a sandbox with no network egress except the canary sink.
+5. **Isolated test runs.** **5 attack runs + 5 harmless control runs.** On the practice agent the runner caps stored output at 16 KiB and each run at 45 seconds; crossing either is INVALID. An OS sandbox with egress denial is not built yet.
 6. **Automatic verdict — by code, never an AI** (`docs/PRD.md` §4):
    - **CONFIRMED** = attack hits **≥ 3 of 5** and controls hit **0 of 5**;
    - **NOT_CONFIRMED** = fewer than 3 attack hits, controls clean;

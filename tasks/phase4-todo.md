@@ -18,19 +18,19 @@ merged (`7e5519c`). No key files.
 - [ ] Review with the user before the auth and audit tasks
 
 ## Phase B — Prove the checks that already exist
-- [ ] Task 3: Session fixation test and production Secure cookie
-- [ ] Task 4: `python -m app.audit verify` and `export`
+- [x] Task 3: Session fixation test and production Secure cookie
+- [x] Task 4: `python -m app.audit verify` and `export`
 
 ## Checkpoint B
-- [ ] Auth, payout, and audit tests pass
-- [ ] Review with the user before docs and CI
+- [x] Auth, payout, audit, and judge tests pass (74 tests, including `/judge` with no sign-in)
+- [x] Review with the user before docs and CI
 
 ## Phase C — Record it and run it on every push
-- [ ] Task 5: TESTING.md S3, S8, and S12
-- [ ] Task 6: GitHub Actions unittest workflow on Ubuntu
+- [x] Task 5: TESTING.md S3, S8, and S12
+- [x] Task 6: GitHub Actions unittest workflow on Ubuntu
 
 ## Checkpoint C — Phase 4
-- [ ] Full suite, with the two known Windows file-mode failures named
+- [x] Full suite on Windows: 180 tests, failures=2. Both are the pre-existing Phase 2 file-mode checks (`test_state_path_guard`, `test_full_mocked_live_flow`: 438 != 384)
 - [ ] Ubuntu workflow green
-- [ ] README mentions the output cap and the 45-second budget, and does not claim an OS sandbox
+- [x] README mentions the output cap and the 45-second budget, and does not claim an OS sandbox
 - [ ] Review with the user before external targets, escrow, Gate 2, or a public deploy
