@@ -1,0 +1,16 @@
+{
+  "name": "hushcanary-near-phase2-signer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local owner-intent signer for the HushCanary Phase 2 NEAR Agent API proof",
+  "type": "module",
+  "engines": {
+    "node": ">=22.22.2"
+  },
+  "scripts": {
+    "test": "node test_sign_intent.mjs"
+  },
+  "dependencies": {
+    "near-api-js": "7.5.3"
+  }
+}
