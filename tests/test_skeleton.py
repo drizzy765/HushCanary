@@ -138,6 +138,7 @@ class TestEnvAndGitignore(unittest.TestCase):
                 "GROQ_OUTPUT_USD_PER_MTOK=",
                 "PAYOUT_RAIL=",
                 "APP_ENV=",
+                "DEMO_TRUST_PROXY=",
                 "NEAR_INTENTS_AGENT_API_KEY=",
                 "NEAR_INTENTS_AGENT_API_URL=",
                 "NEAR_OWNER_ACCOUNT_ID=",

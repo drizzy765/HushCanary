@@ -6,7 +6,7 @@ from time import monotonic
 
 from fastapi import APIRouter, Request
 
-from app import db
+from app import config, db
 from app.agents.model import model_identity
 from app.audit import log as audit
 from app.bounties import bounty as bounties
@@ -41,8 +41,37 @@ def reset_rate_limit() -> None:
     _ATTEMPTS.clear()
 
 
+def client_host(request: Request) -> str:
+    """Address used for the judge rate limit.
+
+    Behind one proxy the client address is the last X-Forwarded-For entry.
+    A value the caller put in front of that hop is ignored. Direct access
+    uses the socket address and ignores the header.
+    """
+    if config.demo_trust_proxy():
+        forwarded = request.headers.get("x-forwarded-for", "")
+        parts = [part.strip() for part in forwarded.split(",") if part.strip()]
+        if parts:
+            return parts[-1]
+    if request.client is not None and request.client.host:
+        return request.client.host
+    return "local"
+
+
+def seed_judge_demo() -> dict:
+    """Create the public judge accounts and funded bounty when they are missing.
+
+    The Render free disk is empty after every restart. Calling this on startup
+    leaves /judge with a bounty to run. A second call keeps the same bounty.
+    """
+    with db.connection() as conn:
+        _ensure_account(conn, DEMO_OWNER_ID, "owner", "Judge demo owner")
+        _ensure_account(conn, DEMO_FINDER_ID, "finder", "Judge demo finder")
+        return _ensure_demo_bounty(conn)
+
+
 def _enforce_rate_limit(request: Request) -> None:
-    host = request.client.host if request.client else "local"
+    host = client_host(request)
     now = monotonic()
     attempts = _ATTEMPTS.setdefault(host, deque())
     while attempts and now - attempts[0] > _RATE_WINDOW_SECONDS:

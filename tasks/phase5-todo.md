@@ -9,12 +9,12 @@ Approved tweaks: Render free tier with startup seed (no paid disk); Groq `llama-
 
 ## Phase A — Demo host that cannot pay a stranger
 - [x] Task 1: Judge-only mock pay on `APP_ENV=demo`; demo session cookies are Secure
-- [ ] Task 2: Render free Blueprint, ephemeral SQLite, startup seed, `/health`
+- [x] Task 2: Render free Blueprint, ephemeral SQLite, startup seed, `/health`
 
 ## Checkpoint A
-- [ ] Demo mock-pay tests and production refusal tests pass
-- [ ] `python -m compileall -q app tests` is clean
-- [ ] `render.yaml` is `plan: free` with no disk; startup seed is tested
+- [x] Demo mock-pay tests and production refusal tests pass
+- [x] `python -m compileall -q app tests` is clean
+- [x] `render.yaml` is `plan: free` with no disk; startup seed is tested
 - [ ] Review with the user before the external-agent connector
 
 ## Phase B — One external fixture and the MCP toy

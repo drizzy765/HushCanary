@@ -34,7 +34,14 @@ def db_path() -> str:
 
 
 def app_base_url() -> str:
-    return (_get("APP_BASE_URL", "http://127.0.0.1:8765") or "http://127.0.0.1:8765").rstrip("/")
+    explicit = _get("APP_BASE_URL")
+    if explicit:
+        return explicit.rstrip("/")
+    # Render sets this on a web service. It is the onrender.com origin.
+    render_url = _get("RENDER_EXTERNAL_URL")
+    if render_url:
+        return render_url.rstrip("/")
+    return "http://127.0.0.1:8765"
 
 
 # Alias kept for internal callers.
@@ -139,6 +146,11 @@ def is_production() -> bool:
 def is_demo() -> bool:
     """Public Render host. It is not production and cannot pay owner bounties."""
     return app_env() == "demo"
+
+
+def demo_trust_proxy() -> bool:
+    """Use the last X-Forwarded-For hop. Turn on only behind the Render proxy."""
+    return _flag("DEMO_TRUST_PROXY", False)
 
 
 def payout_rail() -> str:

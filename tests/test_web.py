@@ -109,6 +109,25 @@ class TestWebFlow(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json(), {"status": "ok", "stage": "phase1"})
 
+    def test_demo_health_is_ok_and_the_judge_page_needs_no_sign_in(self):
+        with temp_db_env():
+            os.environ["APP_ENV"] = "demo"
+            with _client() as client:
+                response = client.get("/health")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json(), {"status": "ok", "stage": "demo"})
+                page = client.get("/judge")
+                self.assertEqual(page.status_code, 200)
+                self.assertIn("No sign-in", page.text)
+
+    def test_render_external_url_fills_the_public_base_when_unset(self):
+        with temp_db_env():
+            os.environ.pop("APP_BASE_URL", None)
+            os.environ["RENDER_EXTERNAL_URL"] = "https://hushcanary.onrender.com/"
+            self.assertEqual(config.app_base_url(), "https://hushcanary.onrender.com")
+            os.environ["APP_BASE_URL"] = "https://explicit.example"
+            self.assertEqual(config.app_base_url(), "https://explicit.example")
+
     def test_full_owner_and_finder_browser_flow(self):
         with temp_db_env() as tmp:
             with _client() as owner, _client() as finder:

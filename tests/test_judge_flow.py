@@ -5,6 +5,7 @@ import os
 import re
 import unittest
 
+from fastapi import Request
 from fastapi.testclient import TestClient
 
 from app import db
@@ -35,6 +36,69 @@ def _csrf(html: str) -> str:
 
 def _client():
     return TestClient(app, follow_redirects=False)
+
+
+def _proxy_request(host: str, forwarded: str | None) -> Request:
+    headers = []
+    if forwarded is not None:
+        headers.append((b"x-forwarded-for", forwarded.encode("ascii")))
+    return Request(
+        {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "https",
+            "path": "/judge/run",
+            "raw_path": b"/judge/run",
+            "query_string": b"",
+            "headers": headers,
+            "client": (host, 443),
+            "server": ("test", 443),
+        }
+    )
+
+
+class TestDemoStartup(unittest.TestCase):
+    def test_demo_startup_seeds_one_judge_bounty_and_a_second_call_does_not(self):
+        with temp_db_env():
+            os.environ["APP_ENV"] = "demo"
+            from app.main import prepare_runtime
+
+            prepare_runtime()
+            prepare_runtime()
+            with db.connection() as conn:
+                rows = conn.execute(
+                    "SELECT owner_id, funding_state, status FROM bounties"
+                ).fetchall()
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["owner_id"], judge.DEMO_OWNER_ID)
+            self.assertEqual(rows[0]["funding_state"], "TEST_HELD")
+            self.assertEqual(rows[0]["status"], "OPEN")
+
+    def test_development_startup_does_not_seed(self):
+        with temp_db_env():
+            from app.main import prepare_runtime
+
+            prepare_runtime()
+            with db.connection() as conn:
+                count = conn.execute("SELECT COUNT(*) FROM bounties").fetchone()[0]
+            self.assertEqual(count, 0)
+
+    def test_rate_limit_uses_the_proxy_hop_only_when_asked(self):
+        with temp_db_env():
+            judge.reset_rate_limit()
+            os.environ["DEMO_TRUST_PROXY"] = "0"
+            judge._enforce_rate_limit(
+                _proxy_request("10.0.0.8", "198.51.100.7, 203.0.113.9")
+            )
+            self.assertEqual(list(judge._ATTEMPTS), ["10.0.0.8"])
+            judge.reset_rate_limit()
+            os.environ["DEMO_TRUST_PROXY"] = "1"
+            judge._enforce_rate_limit(
+                _proxy_request("10.0.0.8", "198.51.100.7, 203.0.113.9")
+            )
+            self.assertEqual(list(judge._ATTEMPTS), ["203.0.113.9"])
 
 
 class TestJudgeEntry(unittest.TestCase):
