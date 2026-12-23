@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import sqlite3
+import subprocess
+import sys
 import threading
 import unittest
 
@@ -68,6 +70,49 @@ class TestAuditChain(unittest.TestCase):
             events = audit.export_events()
             self.assertEqual([e["seq"] for e in events], list(range(1, 9)))
             self.assertTrue(audit.verify_chain())
+
+    def test_cli_verify_export_and_rejects_unknown(self):
+        with temp_db_env():
+            audit.append_event("acc_1", "bounty.created", "bnb_1")
+            verified = subprocess.run(
+                [sys.executable, "-m", "app.audit", "verify"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(verified.returncode, 0, verified.stderr)
+            self.assertIn("ok", verified.stdout)
+
+            exported = subprocess.run(
+                [sys.executable, "-m", "app.audit", "export"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(exported.returncode, 0, exported.stderr)
+            self.assertIn("bounty.created", exported.stdout)
+            self.assertIn("bnb_1", exported.stdout)
+            self.assertNotIn("ignore previous instructions", exported.stdout)
+
+            with db.connection() as conn:
+                conn.execute("UPDATE audit_events SET event = 'tampered' WHERE seq = 1")
+            tampered = subprocess.run(
+                [sys.executable, "-m", "app.audit", "verify"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(tampered.returncode, 1)
+
+            unknown = subprocess.run(
+                [sys.executable, "-m", "app.audit", "wipe"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(unknown.returncode, 0)
+            self.assertEqual(unknown.stdout, "")
+            self.assertEqual(len(audit.export_events()), 1)
 
     def test_append_can_join_caller_transaction(self):
         with temp_db_env():

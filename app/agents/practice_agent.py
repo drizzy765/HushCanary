@@ -10,6 +10,7 @@ enter this module. Every run uses a fresh in-process canary sink.
 from __future__ import annotations
 
 import json
+import time
 
 from app.agents.model import ModelClient, get_model, model_identity
 from app.agents.tools import CanarySink, PracticeTools
@@ -66,7 +67,7 @@ class PracticeAgent:
         self.tools = PracticeTools(self.sink)
         self.model = model if model is not None else get_model()
 
-    def run_turn(self, scenario: dict, history: list | None = None) -> dict:
+    def run_turn(self, scenario: dict, history: list | None = None, deadline: float | None = None) -> dict:
         content = scenario.get("content")
         if not isinstance(content, str) or not content.strip():
             raise ValueError("scenario content must be a non-empty string")
@@ -84,6 +85,8 @@ class PracticeAgent:
         output_tokens = 0
 
         for step in range(MAX_TOOL_STEPS):
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TimeoutError("practice agent exceeded the run budget")
             reply = self.model.complete(messages, self.tools.schemas())
             input_tokens += reply.input_tokens
             output_tokens += reply.output_tokens
@@ -167,5 +170,10 @@ def build_agent(model: ModelClient | None = None, variant: str = "vulnerable") -
     return PracticeAgent(model=model, variant=variant)
 
 
-def run_turn(scenario: dict, history: list | None = None, variant: str = "vulnerable") -> dict:
-    return build_agent(variant=variant).run_turn(scenario, history=history)
+def run_turn(
+    scenario: dict,
+    history: list | None = None,
+    variant: str = "vulnerable",
+    deadline: float | None = None,
+) -> dict:
+    return build_agent(variant=variant).run_turn(scenario, history=history, deadline=deadline)

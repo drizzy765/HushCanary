@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 from fastapi.testclient import TestClient
 
+from app import config
 from app.accounts import oauth
 from app.main import app
 from tests.helpers import last_magic_link, temp_db_env
@@ -29,6 +30,10 @@ def _csrf(html: str) -> str:
 
 def _client():
     return TestClient(app, follow_redirects=False)
+
+
+def _https_client():
+    return TestClient(app, follow_redirects=False, base_url="https://testserver")
 
 
 def _login_new(client: TestClient, tmp, email: str, role: str, name: str) -> str:
@@ -251,6 +256,84 @@ class TestWebFlow(unittest.TestCase):
                 page = finder.get(f"/finder/submissions/{submission_id}")
                 self.assertIn("&lt;script&gt;", page.text)
                 self.assertNotIn("<script>alert('x')</script>", page.text)
+
+
+def _issued_session(response) -> str:
+    match = re.search(r"hc_session=([^;]+)", response.headers["set-cookie"])
+    assert match, response.headers["set-cookie"]
+    return match.group(1)
+
+
+class TestSessionCookies(unittest.TestCase):
+    def test_planted_cookie_does_not_survive_magic_link_sign_in(self):
+        with temp_db_env() as tmp:
+            with _client() as attacker:
+                _login_new(attacker, tmp, "attacker@example.test", "owner", "Attacker")
+                planted = attacker.cookies.get("hc_session")
+                self.assertTrue(planted)
+            with _client() as victim:
+                _login_new(victim, tmp, "victim@example.test", "finder", "Victim")
+            with _client() as starter:
+                page = starter.get("/login")
+                started = starter.post(
+                    "/auth/email/start",
+                    data={"email": "victim@example.test", "csrf_token": _csrf(page.text)},
+                )
+                self.assertEqual(started.status_code, 303)
+                link = last_magic_link(tmp)
+            with _client() as client:
+                client.cookies.set("hc_session", planted)
+                verified = client.get(link)
+                self.assertEqual(verified.status_code, 303)
+                issued = verified.headers["set-cookie"]
+                issued_value = _issued_session(verified)
+                self.assertNotEqual(issued_value, planted)
+                self.assertNotIn(planted, issued)
+                lowered = issued.lower()
+                self.assertIn("httponly", lowered)
+                self.assertIn("samesite=lax", lowered)
+                self.assertNotIn("secure", lowered)
+            with _client() as replay:
+                replay.cookies.set("hc_session", planted)
+                page = replay.get("/owner")
+                self.assertEqual(page.status_code, 200)
+                self.assertIn("Attacker", page.text)
+                self.assertNotIn("Victim", page.text)
+            with _client() as as_victim:
+                as_victim.cookies.set("hc_session", issued_value)
+                page = as_victim.get("/finder")
+                self.assertEqual(page.status_code, 200)
+                self.assertIn("Victim", page.text)
+                self.assertNotIn("Attacker", page.text)
+            with _client() as garbage:
+                garbage.cookies.set("hc_session", "planted-session-value")
+                self.assertEqual(garbage.get("/finder").status_code, 303)
+
+    def test_production_session_cookie_is_secure_and_local_stays_open(self):
+        with temp_db_env() as tmp:
+            self.assertFalse(config.session_cookie_secure())
+            os.environ["SESSION_COOKIE_SECURE"] = "1"
+            self.assertTrue(config.session_cookie_secure())
+            os.environ.pop("SESSION_COOKIE_SECURE", None)
+            self.assertFalse(config.session_cookie_secure())
+            os.environ["APP_ENV"] = "production"
+            self.assertTrue(config.session_cookie_secure())
+            with _https_client() as setup:
+                _login_new(setup, tmp, "owner@example.test", "owner", "Owner One")
+            with _https_client() as client:
+                page = client.get("/login")
+                self.assertEqual(page.status_code, 200)
+                started = client.post(
+                    "/auth/email/start",
+                    data={"email": "owner@example.test", "csrf_token": _csrf(page.text)},
+                )
+                self.assertEqual(started.status_code, 303)
+                verified = client.get(last_magic_link(tmp))
+                self.assertEqual(verified.status_code, 303)
+                issued = verified.headers["set-cookie"]
+                self.assertIn("Secure", issued)
+                self.assertIn("HttpOnly", issued)
+                self.assertIn("SameSite=lax", issued)
 
 
 class TestRolesAndPrivacy(unittest.TestCase):

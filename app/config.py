@@ -43,6 +43,13 @@ def public_base_url() -> str:
 
 
 def session_cookie_secure() -> bool:
+    """Secure cookies in production, or sooner when SESSION_COOKIE_SECURE is set.
+
+    Local http://127.0.0.1 and the public /judge demo stay usable without it.
+    Production cannot turn the flag off.
+    """
+    if is_production():
+        return True
     return _flag("SESSION_COOKIE_SECURE", False)
 
 
