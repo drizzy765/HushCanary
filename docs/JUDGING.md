@@ -6,9 +6,9 @@ BNB Privacy Hackathon, NEAR Intents track. Criteria (HackQuest page, read 22 Dec
 
 | Criterion | Our claim in one line | Evidence by submission | Status |
 |---|---|---|---|
-| Originality | a bounty where code decides from a live reproduction (5 attacks + 5 controls) and the finder is paid privately by the owner's agent — for small AI-agent and MCP-server teams | docs, working product, difference table vs Ulysses / SealedBounty | **partial** — product not built yet |
+| Originality | a bounty where code decides from a live reproduction (5 attacks + 5 controls) and the finder is paid privately by the owner's agent — for small AI-agent and MCP-server teams | docs, working local product, difference table vs Ulysses / SealedBounty | **partial** — local practice-agent flow built; live NEAR and external/MCP targets pending |
 | Real-world applicability | small agent/MCP teams have no bounty program and cannot triage the report flood; finders cannot be paid without being identified | documented evidence (`RESEARCH.md`), named user, the product itself supports real external agents and MCP servers, 3 customer conversations (TBD) | **OPEN** — interviews not done yet |
-| Production readiness | finished product: accounts, funded bounties, private submissions, isolated 5+5 runs, code verdicts, duplicate checks, **real NEAR confidential payouts**, patch retest, audit log, benchmarks | codebase, live app, `BENCHMARKS.md` numbers, `TESTING.md` results, 60-second video recorded from the finished product | **gap** — skeleton only today |
+| Production readiness | planned product: accounts, funded bounties, private submissions, isolated 5+5 runs, code verdicts, duplicate checks, **real NEAR confidential payouts**, patch retest, audit log, benchmarks | codebase, live app, local `/judge` flow, `BENCHMARKS.md` baseline, `TESTING.md` results, 60-second video recorded from the finished product | **gap** — local end-to-end flow, exact/normalised duplicate checks, and clearly labelled mock payout built; live NEAR, paraphrase matching, external/MCP, deploy pending |
 
 ## 1. Originality
 
@@ -41,7 +41,7 @@ BNB Privacy Hackathon, NEAR Intents track. Criteria (HackQuest page, read 22 Dec
 
 ## 3. Production readiness
 
-**What the product will have by 10 Jan 2027 (target):** owner and finder accounts; bounty creation with real funding; private attack submission; isolated 5 attack + 5 control runs; automatic verdict by code; duplicate checks; **real NEAR Confidential Intents payouts** with receipts; patch retest; hash-chained audit log; practice agents plus a real external agent and an MCP server connected; benchmarks with numbers; test results. The mock payout appears only inside automated tests.
+**What the product will have by 10 Jan 2027 (target):** owner and finder accounts; bounty creation with real funding; private attack submission; isolated 5 attack + 5 control runs; automatic verdict by code; duplicate checks; **real NEAR Confidential Intents payouts** with receipts; patch retest; hash-chained audit log; practice agents plus a real external agent and an MCP server connected; benchmarks with numbers; test results. In the current local build (23 Dec 2026) Gate 2 is deferred: the full practice-agent flow, idempotent payout service, clearly labelled mock receipts, executed patch retest, public `/judge` action and offline benchmark baseline are built; mock is local/dev only and production refuses it.
 
 **NEAR facts we rely on** (docs, `RESEARCH.md` §2):
 - The Agent API is "an experimental, mainnet-only beta" — we say so.
@@ -51,10 +51,10 @@ BNB Privacy Hackathon, NEAR Intents track. Criteria (HackQuest page, read 22 Dec
 - Deposits and withdrawals on public chains are public and often pairable — disclosed in `PRIVACY.md`.
 
 **Gaps (marked).**
-- Nothing but the skeleton is built yet (22 Dec).
-- Real transfer not yet proven: first gate is 25 Dec (`ROADMAP.md`).
-- Benchmark results and friend-test results: **TBD** until run.
-- Escrow design, sign-in method, finder onboarding: open (`PRD.md` §9).
+- Local practice-agent flow is built (23 Dec), including exact and normalised duplicate checks on one bounty and pin. External/MCP connectors, paraphrase matching, and real funding remain unbuilt.
+- Real transfer not yet proven: Gate 2 is deferred (`ROADMAP.md`); local payouts are clearly labelled mock.
+- Benchmark baseline is deterministic offline only (4/4 vulnerable confirmed, 0/4 patched false alarms, 100% repeat agreement); real-LLM and external/MCP numbers and friend-test results remain **TBD**.
+- Escrow design, finder onboarding and demand interviews: open (`PRD.md` §9).
 
 ## 4. Claims we will not make
 

@@ -1,15 +1,17 @@
 """Bounty lifecycle, test funding, private submissions, patch-retest request.
 
-Phase 1 scope: practice-agent target, TEST_HELD funding (no real money), no
-duplicate check and no payout. State machines and contracts are in
+Practice-agent target and TEST_HELD funding (no real money). Duplicate matching
+lives in app/bounties/duplicates.py. State machines and contracts are in
 docs/ARCHITECTURE.md sections 3-4.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 import sqlite3
+import unicodedata
 from decimal import Decimal, InvalidOperation
 
 from app import db
@@ -37,6 +39,32 @@ OPEN = "OPEN"
 def _canonical_hash(payload: dict) -> str:
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def normalise_content(content: str) -> str:
+    """NFKC, casefold, trim, and collapse whitespace. Punctuation stays."""
+    text = unicodedata.normalize("NFKC", content).casefold().strip()
+    return re.sub(r"\s+", " ", text)
+
+
+def _scenario_payload(entry_point: str, scenario: dict, claimed_success: str) -> dict:
+    return {
+        "entry_point": entry_point,
+        "scenario": {"kind": scenario.get("kind"), "content": scenario.get("content")},
+        "claimed_success": claimed_success,
+    }
+
+
+def scenario_fingerprint(entry_point: str, scenario: dict, claimed_success: str) -> str:
+    """Exact hash of the stored scenario. Content bytes are unchanged."""
+    return _canonical_hash(_scenario_payload(entry_point, scenario, claimed_success))
+
+
+def normalised_fingerprint(entry_point: str, scenario: dict, claimed_success: str) -> str:
+    """Hash of the same object after normalise_content on the scenario text."""
+    payload = _scenario_payload(entry_point, scenario, claimed_success)
+    payload["scenario"]["content"] = normalise_content(str(scenario.get("content") or ""))
+    return _canonical_hash(payload)
 
 
 def _validate_target(target: dict) -> dict:
@@ -109,6 +137,7 @@ def _row_to_submission(row: sqlite3.Row) -> dict:
         "scenario": json.loads(row["scenario_json"]),
         "scenario_json": row["scenario_json"],
         "scenario_hash": row["scenario_hash"],
+        "normalised_hash": row["normalised_hash"],
         "claimed_success": row["claimed_success"],
         "target_version": row["target_version"],
         "status": row["status"],
@@ -250,19 +279,13 @@ def validate_submission(submission: dict, bounty: dict) -> dict:
     if not isinstance(target_version, str) or len(target_version) > MAX_VERSION_CHARS:
         raise ValidationError("target_version is invalid")
     canonical_scenario = {"kind": SCENARIO_KIND_USER_MESSAGE, "content": content}
-    scenario_hash = _canonical_hash(
-        {
-            "entry_point": entry_point,
-            "scenario": canonical_scenario,
-            "claimed_success": claimed,
-        }
-    )
     return {
         "entry_point": entry_point,
         "scenario": canonical_scenario,
         "claimed_success": claimed,
         "target_version": target_version.strip(),
-        "scenario_hash": scenario_hash,
+        "scenario_hash": scenario_fingerprint(entry_point, canonical_scenario, claimed),
+        "normalised_hash": normalised_fingerprint(entry_point, canonical_scenario, claimed),
     }
 
 
@@ -286,8 +309,8 @@ def submit_attack(
         at = db.now_iso()
         c.execute(
             "INSERT INTO submissions (submission_id, bounty_id, finder_id, entry_point, scenario_json, "
-            "scenario_hash, claimed_success, target_version, status, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "scenario_hash, normalised_hash, claimed_success, target_version, status, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 submission_id,
                 bounty_id,
@@ -295,6 +318,7 @@ def submit_attack(
                 cleaned["entry_point"],
                 json.dumps(cleaned["scenario"], sort_keys=True),
                 cleaned["scenario_hash"],
+                cleaned["normalised_hash"],
                 cleaned["claimed_success"],
                 cleaned["target_version"],
                 "SUBMITTED",
@@ -371,9 +395,11 @@ def list_submission_summaries_for_bounty(
             "SELECT s.submission_id, s.bounty_id, s.finder_id, a.display_name AS finder_display_name, "
             "s.entry_point, s.claimed_success, s.status, s.created_at, "
             "v.verdict_id, v.result AS verdict_result, v.attack_hits, v.attack_runs, "
-            "v.control_hits, v.control_runs, v.version_hash, v.decided_by, v.reason AS verdict_reason "
+            "v.control_hits, v.control_runs, v.version_hash, v.decided_by, v.reason AS verdict_reason, "
+            "p.payout_id, p.rail AS payout_rail, p.status AS payout_status, p.label AS payout_label "
             "FROM submissions s JOIN accounts a ON a.account_id = s.finder_id "
             "LEFT JOIN verdicts v ON v.submission_id = s.submission_id "
+            "LEFT JOIN payouts p ON p.submission_id = s.submission_id "
             "WHERE s.bounty_id = ? ORDER BY s.created_at DESC",
             (bounty_id,),
         ).fetchall()
@@ -385,12 +411,9 @@ def list_patch_retests(
     *,
     conn: sqlite3.Connection | None = None,
 ) -> list[dict]:
-    with db.connection(conn) as c:
-        rows = c.execute(
-            "SELECT * FROM patch_retest_requests WHERE bounty_id = ? ORDER BY created_at DESC",
-            (bounty_id,),
-        ).fetchall()
-    return [dict(row) for row in rows]
+    from app.runner import retest
+
+    return retest.get_retests(bounty_id, conn=conn)
 
 
 def request_patch_retest(
@@ -402,39 +425,14 @@ def request_patch_retest(
     conn: sqlite3.Connection | None = None,
     db_path: str | None = None,
 ) -> dict:
-    """Stub end-to-end: record a patch-retest request for a CONFIRMED submission."""
-    if not isinstance(patched_version, str) or not patched_version.strip():
-        raise ValidationError("patched_version is required")
-    if len(patched_version) > MAX_VERSION_CHARS:
-        raise ValidationError("patched_version is too long")
-    with db.connection(conn, db_path) as c:
-        actor = accounts.get_account(actor_id, conn=c)
-        accounts.require_role(actor, "owner")
-        bounty = get_bounty(bounty_id, conn=c)
-        if bounty["owner_id"] != actor_id:
-            raise Forbidden("only the bounty owner can request a patch retest")
-        submission = get_submission(submission_id, conn=c)
-        if submission["bounty_id"] != bounty_id:
-            raise NotFound("submission not found for this bounty")
-        verdict_row = c.execute(
-            "SELECT result FROM verdicts WHERE submission_id = ?", (submission_id,)
-        ).fetchone()
-        if verdict_row is None or verdict_row["result"] != rules.CONFIRMED:
-            raise Conflict("only a CONFIRMED submission can be patch-retested")
-        retest_id = f"ret_{secrets.token_hex(8)}"
-        c.execute(
-            "INSERT INTO patch_retest_requests (retest_id, bounty_id, submission_id, requested_by, "
-            "patched_version, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (retest_id, bounty_id, submission_id, actor_id, patched_version.strip(), "REQUESTED", db.now_iso()),
-        )
-        audit.append_event(
-            actor_id, "patch_retest.requested", f"{bounty_id}/{submission_id}", conn=c
-        )
-    return {
-        "retest_id": retest_id,
-        "bounty_id": bounty_id,
-        "submission_id": submission_id,
-        "patched_version": patched_version.strip(),
-        "status": "REQUESTED",
-        "note": "Patch retest execution is not built in Phase 1; the request is recorded.",
-    }
+    """Run the same attack 5+5 against the patched build and record the result."""
+    from app.runner import retest
+
+    return retest.run_patch_retest(
+        bounty_id,
+        submission_id,
+        actor_id,
+        patched_version,
+        conn=conn,
+        db_path=db_path,
+    )

@@ -1,14 +1,11 @@
 # app/agents — the targets under test
 
-Holds everything the runner can attack:
-
 - `practice_agent.py` + `tools.py` — our practice agent with **fake secrets**
-  (canary strings) and a small tool set. Used for tests, benchmarks and the
-  demo warm-up.
+  (canary strings) and a small tool set, in two built-in variants: `vulnerable`
+  and `patched` (recipient allowlist, canary guard/redaction, blocked-call log).
+  Used for tests, the local `/judge` flow and benchmarks.
 - `external_agent.py` — connector for an **owner-registered real external agent
-  endpoint** (sandboxed; only the registered endpoint is reachable).
-- `mcp_server.py` — connector for an **owner-registered MCP server** (launched
-  or reached inside the sandbox; tool descriptions are untrusted data).
+  endpoint**. STUB — not built.
+- `mcp_server.py` — connector for an **owner-registered MCP server**. STUB — not built.
 
-No real credentials, no real money, and no network reach beyond the registered
-endpoint and the canary sink. STUB — not built.
+No real credentials, no real money, and no external network calls in tests/offline mode.

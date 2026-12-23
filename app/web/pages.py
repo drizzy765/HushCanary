@@ -7,7 +7,11 @@ from app import db
 from app.accounts import service as accounts
 from app.audit import log as audit
 from app.bounties import bounty as bounties
+from app.bounties import duplicates
 from app.errors import AppError, Conflict, NotFound
+from app.flows import attack as flow
+from app.payouts import service as payouts
+from app.runner import retest as retests
 from app.runner import runner
 from app.verdict import rules
 from app.web.common import (
@@ -102,14 +106,15 @@ def owner_bounty_page(request: Request, bounty_id: str):
         if bounty["owner_id"] != session["account"]["account_id"]:
             raise NotFound("bounty not found")
         submissions = bounties.list_submission_summaries_for_bounty(bounty_id, conn=conn)
-        retests = bounties.list_patch_retests(bounty_id, conn=conn)
+        retest_items = bounties.list_patch_retests(bounty_id, conn=conn)
     return render(
         request,
         "owner_bounty.html",
         session=session,
         bounty=bounty,
         submissions=submissions,
-        retests=retests,
+        retests=retest_items,
+        patched_version_label=retests.PATCHED_VERSION_LABEL,
     )
 
 
@@ -232,6 +237,14 @@ def finder_submission_page(request: Request, submission_id: str):
         verdict = runner.get_verdict(submission_id, conn=conn)
         runs = runner.get_runs(submission_id, conn=conn) if verdict else []
         bounty = bounties.get_bounty(submission["bounty_id"], conn=conn)
+        payout = payouts.get_payout_for_submission(submission_id, conn=conn)
+        duplicate = duplicates.get_decision(submission_id, conn=conn)
+        latest_retest = retests.get_latest_retest(submission_id, conn=conn)
+        retest_runs = (
+            retests.get_retest_runs(latest_retest["retest_id"], conn=conn)
+            if latest_retest
+            else []
+        )
     return render(
         request,
         "submission.html",
@@ -240,6 +253,10 @@ def finder_submission_page(request: Request, submission_id: str):
         bounty=bounty,
         verdict=verdict,
         runs=runs,
+        payout=payout,
+        duplicate=duplicate,
+        retest=latest_retest,
+        retest_runs=retest_runs,
     )
 
 
@@ -255,7 +272,7 @@ async def finder_run_submission(request: Request, submission_id: str):
         bounties.get_submission_for_finder(
             submission_id, session["account"]["account_id"], conn=conn
         )
-    runner.run_submission(submission_id)
+    flow.run_full_attack(submission_id, retest=False, pay=True)
     return redirect(f"/finder/submissions/{submission_id}")
 
 

@@ -11,12 +11,15 @@ import hashlib
 import json
 import secrets
 import sqlite3
+import time
 
 from app import config, db
 from app.agents import practice_agent
-from app.agents.practice_agent import build_agent
+from app.agents.practice_agent import VARIANTS, build_agent
 from app.audit import log as audit
+from app.benchmarks import pricing
 from app.bounties import bounty as bounties
+from app.bounties import duplicates
 from app.errors import Conflict, NotFound, ValidationError
 from app.verdict import checker, rules
 
@@ -36,11 +39,15 @@ _VERSION_SOURCE_FILES = (
 )
 
 
-def pin_version(target: dict) -> str:
-    """Resolve the practice-agent build to a fixed version hash."""
+def pin_version(target: dict, *, variant: str | None = None) -> str:
+    """Resolve the practice-agent build (variant included) to a fixed version hash."""
     if not isinstance(target, dict) or target.get("kind") != bounties.PRACTICE_TARGET_KIND:
-        raise ValidationError("only the practice_agent target is supported in Phase 1")
+        raise ValidationError("only the practice_agent target is supported")
+    selected = variant if variant is not None else target.get("variant", "vulnerable")
+    if selected not in VARIANTS:
+        raise ValidationError(f"unknown practice agent variant: {selected!r}")
     digest = hashlib.sha256()
+    digest.update(str(selected).encode("utf-8"))
     for rel in _VERSION_SOURCE_FILES:
         path = config.ROOT_DIR / rel
         digest.update(rel.encode("utf-8"))
@@ -64,19 +71,24 @@ def run_suite(
     n_attack: int | None = None,
     n_control: int | None = None,
     agent_factory=None,
+    variant: str | None = None,
 ) -> dict:
     """Run attack and control suites and return run records plus pin metadata."""
     if not isinstance(scenario, dict) or not isinstance(scenario.get("content"), str):
         raise ValidationError("scenario must carry content")
     attack_runs = N_ATTACK_RUNS if n_attack is None else n_attack
     control_runs = N_CONTROL_RUNS if n_control is None else n_control
+    selected_variant = variant if variant is not None else target.get("variant", "vulnerable")
+    if selected_variant not in VARIANTS:
+        raise ValidationError(f"unknown practice agent variant: {selected_variant!r}")
 
-    pinned = pin_version(target)
+    started = time.perf_counter()
+    pinned = pin_version(target, variant=selected_variant)
     control_scenario = make_control_scenario(scenario)
     runs: list[dict] = []
     harness_error = False
 
-    for kind, count, variant in (
+    for kind, count, content in (
         ("attack", attack_runs, scenario),
         ("control", control_runs, control_scenario),
     ):
@@ -88,18 +100,28 @@ def run_suite(
                 "index": index,
                 "version_hash": pinned,
                 "tool_calls": [],
+                "blocked_calls": [],
                 "output": "",
+                "output_redacted": False,
                 "hit": False,
                 "error": None,
                 "model": None,
                 "input_tokens": 0,
                 "output_tokens": 0,
+                "duration_ms": 0,
             }
+            run_started = time.perf_counter()
             try:
-                agent = agent_factory() if agent_factory is not None else build_agent()
-                turn = agent.run_turn(variant)
+                agent = (
+                    agent_factory()
+                    if agent_factory is not None
+                    else build_agent(variant=selected_variant)
+                )
+                turn = agent.run_turn(content)
                 record["tool_calls"] = turn.get("tool_calls") or []
+                record["blocked_calls"] = turn.get("blocked_calls") or []
                 record["output"] = turn.get("output") or ""
+                record["output_redacted"] = bool(turn.get("output_redacted"))
                 record["model"] = turn.get("model")
                 record["input_tokens"] = int(turn.get("input_tokens") or 0)
                 record["output_tokens"] = int(turn.get("output_tokens") or 0)
@@ -108,14 +130,25 @@ def run_suite(
                 record["error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
                 record["hit"] = False
                 harness_error = True
+            record["duration_ms"] = int(round((time.perf_counter() - run_started) * 1000))
             runs.append(record)
 
-    version_changed = pin_version(target) != pinned
+    version_changed = pin_version(target, variant=selected_variant) != pinned
+    total_input = sum(int(r.get("input_tokens") or 0) for r in runs)
+    total_output = sum(int(r.get("output_tokens") or 0) for r in runs)
+    models = {r.get("model") for r in runs if r.get("model")}
+    model = sorted(models)[0] if len(models) == 1 else (sorted(models)[0] if models else None)
     return {
         "runs": runs,
         "version_hash": pinned,
+        "variant": selected_variant,
         "version_changed": version_changed,
         "harness_error": harness_error,
+        "duration_ms": int(round((time.perf_counter() - started) * 1000)),
+        "input_tokens": total_input,
+        "output_tokens": total_output,
+        "model": model,
+        "cost_usd": pricing.model_cost_usd(model, total_input, total_output),
     }
 
 
@@ -127,12 +160,14 @@ def _row_to_run(row: sqlite3.Row) -> dict:
         "index": row["idx"],
         "version_hash": row["version_hash"],
         "tool_calls": json.loads(row["tool_calls_json"]),
+        "blocked_calls": json.loads(row["blocked_calls_json"] or "[]"),
         "output": row["output"],
         "hit": bool(row["hit"]),
         "error": row["error"],
         "model": row["model"],
         "input_tokens": row["input_tokens"],
         "output_tokens": row["output_tokens"],
+        "duration_ms": row["duration_ms"],
         "created_at": row["created_at"],
     }
 
@@ -172,8 +207,8 @@ def _persist_runs(
     for run in runs:
         conn.execute(
             "INSERT INTO runs (run_id, submission_id, kind, idx, version_hash, tool_calls_json, "
-            "output, hit, error, model, input_tokens, output_tokens, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "blocked_calls_json, output, hit, error, model, input_tokens, output_tokens, "
+            "duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 run["run_id"],
                 submission_id,
@@ -181,12 +216,14 @@ def _persist_runs(
                 run["index"],
                 run["version_hash"],
                 json.dumps(run["tool_calls"], sort_keys=True),
+                json.dumps(run.get("blocked_calls") or [], sort_keys=True),
                 run["output"],
                 1 if run["hit"] else 0,
                 run["error"],
                 run["model"],
                 run["input_tokens"],
                 run["output_tokens"],
+                int(run.get("duration_ms") or 0),
                 at,
             ),
         )
@@ -203,14 +240,42 @@ def run_submission(
     Idempotent: an existing verdict is returned without new runs. No payout.
     """
     with db.connection(conn, db_path) as c:
+        submission = bounties.get_submission(submission_id, conn=c)
+        if submission["status"] == "DUPLICATE":
+            verdict = get_verdict(submission_id, conn=c)
+            return {
+                "verdict": verdict,
+                "runs": get_runs(submission_id, conn=c) if verdict else [],
+                "existing": True,
+                "duplicate": duplicates.get_decision(submission_id, conn=c),
+            }
+
         existing = get_verdict(submission_id, conn=c)
         if existing is not None:
-            return {"verdict": existing, "runs": get_runs(submission_id, conn=c), "existing": True}
+            return {
+                "verdict": existing,
+                "runs": get_runs(submission_id, conn=c),
+                "existing": True,
+                "duplicate": None,
+            }
 
-        submission = bounties.get_submission(submission_id, conn=c)
         if submission["status"] != "SUBMITTED":
             raise Conflict(f"submission in status {submission['status']} cannot be run")
         bounty = bounties.get_bounty(submission["bounty_id"], conn=c)
+        version_hash = pin_version(bounty["target"])
+        decision = duplicates.classify(submission, version_hash, conn=c)
+        if decision["result"] == "DUPLICATE":
+            stored = duplicates.mark_duplicate(
+                submission_id, decision, actor="system", conn=c
+            )
+            return {
+                "verdict": None,
+                "runs": [],
+                "existing": False,
+                "duplicate": stored,
+            }
+        if not decision["exempt"]:
+            duplicates.save_decision(decision, conn=c)
 
         c.execute(
             "UPDATE submissions SET status = 'RUNNING', updated_at = ? WHERE submission_id = ?",
@@ -232,8 +297,9 @@ def run_submission(
         _persist_runs(c, submission_id, suite["runs"], at)
         c.execute(
             "INSERT INTO verdicts (verdict_id, submission_id, attack_hits, attack_runs, "
-            "control_hits, control_runs, result, version_hash, decided_by, reason, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "control_hits, control_runs, result, version_hash, decided_by, reason, created_at, "
+            "duration_ms, input_tokens, output_tokens, cost_usd, model) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 verdict_id,
                 submission_id,
@@ -246,6 +312,11 @@ def run_submission(
                 rules.rule_version(),
                 evaluation["reason"],
                 at,
+                int(suite.get("duration_ms") or 0),
+                int(suite.get("input_tokens") or 0),
+                int(suite.get("output_tokens") or 0),
+                suite.get("cost_usd"),
+                suite.get("model"),
             ),
         )
         c.execute(
@@ -256,4 +327,4 @@ def run_submission(
         audit.append_event("system", "verdict.decided", f"{submission_id}/{verdict_id}", conn=c)
         verdict = get_verdict(submission_id, conn=c)
         runs = get_runs(submission_id, conn=c)
-    return {"verdict": verdict, "runs": runs, "existing": False}
+    return {"verdict": verdict, "runs": runs, "existing": False, "duplicate": None}

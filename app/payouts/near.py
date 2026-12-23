@@ -1,18 +1,27 @@
-"""NEAR Confidential Intents payout adapter — the product rail. STUB.
+"""NEAR Confidential Intents payout adapter — live rail, not configured yet.
 
-On a CONFIRMED, non-duplicate verdict the funded bounty makes a real
-confidential transfer to the finder's NEAR Intents account under the owner-signed
-policy (cap, allowed actions), then stores the receipt for the finder. One
-payout per submission; retries reuse the same idempotency key.
-
-NOT BUILT. The Agent API is an experimental, mainnet-only beta that uses real
-money (docs/PRIVACY.md; docs/RESEARCH.md section 2). Visibility caveat: deposits
-and withdrawals on public chains stay public.
+Gate 2 is deferred. This adapter conforms to the payout interface so a later
+swap only needs this file and PAYOUT_RAIL=near; it never moves money now.
 """
+from __future__ import annotations
+
+from app.payouts.base import PayoutRequest, PayoutResult, PayoutUnavailable
 
 RAIL = "NEAR_CONFIDENTIAL"
+LABEL = "NEAR CONFIDENTIAL"
+
+
+class NearAdapter:
+    rail = RAIL
+    is_real_money = True
+    label = LABEL
+
+    def send(self, request: PayoutRequest) -> PayoutResult:
+        raise PayoutUnavailable(
+            "NEAR payout rail is not configured in this build; use PAYOUT_RAIL=mock locally"
+        )
 
 
 def pay(verdict: dict, *, finder_account: str) -> dict:
-    """Confidential transfer on NEAR Intents. STUB."""
-    raise NotImplementedError("skeleton: NEAR payout not built yet (docs/ROADMAP.md Step 2)")
+    """Legacy stub kept explicit: live NEAR is not built in this phase."""
+    raise NotImplementedError("skeleton: NEAR payout not built yet (Gate 2 deferred)")

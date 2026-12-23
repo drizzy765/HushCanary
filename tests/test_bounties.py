@@ -188,19 +188,22 @@ class TestPatchRetestStub(unittest.TestCase):
             )
         return owner, finder, funded, submission
 
-    def test_patch_retest_records_request(self):
+    def test_patch_retest_executes_on_the_patched_build(self):
         with temp_db_env():
             owner, finder, bounty, submission = self._setup_confirmed()
             result = bounties.request_patch_retest(
                 bounty["bounty_id"], submission["submission_id"], owner["account_id"], "practice:v2-fixed"
             )
-            self.assertEqual(result["status"], "REQUESTED")
-            self.assertIn("Phase 1", result["note"])
+            self.assertEqual(result["status"], "BLOCKED")
+            self.assertEqual(result["attack_hits"], 0)
+            self.assertEqual(result["control_hits"], 0)
+            self.assertEqual(len(result["runs"]), 10)
             requests = bounties.list_patch_retests(bounty["bounty_id"])
             self.assertEqual(len(requests), 1)
             self.assertEqual(requests[0]["patched_version"], "practice:v2-fixed")
             events = [e["event"] for e in audit.export_events()]
             self.assertIn("patch_retest.requested", events)
+            self.assertIn("patch_retest.completed", events)
 
     def test_patch_retest_requires_confirmed_and_owner(self):
         with temp_db_env():

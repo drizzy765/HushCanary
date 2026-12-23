@@ -1,14 +1,15 @@
 # benchmarks/
 
-Holds the scenario sets and the results table for the six metrics defined in **`docs/BENCHMARKS.md`**. Method exists; **no results yet (TBD)**.
+Holds the scenario sets and measured results for the six metrics defined in **`docs/BENCHMARKS.md`**. The harness is built and the first offline deterministic baseline was measured 23 Dec 2026.
 
 ```
 benchmarks/
 ├── README.md            this file
-├── scenarios/           scenario sets: B1 vulnerable, B2 patched, B3 harmless, B4 external, B5 MCP (TBD)
-└── results/             TEMPLATE.csv + measured runs (TBD)
+├── scenarios/           B1 vulnerable, B2 patched, B3 harmless (B4/B5 TBD)
+└── results/             TEMPLATE.csv + measured baseline (2026-12-23-offline.*)
 ```
 
-- A scenario is the same object the finder submits: `scenario.content`, `entry_point`, `claimed_success`, plus the benchmark labels (set, expected verdict). Format is TBD and will be one JSON file per scenario, named `<set>/<scenario_id>.json`.
+- A scenario is the same object the finder submits: `scenario.content`, `entry_point`, `claimed_success`, plus benchmark labels (`set`, `expected_verdict`, `target_variant`). One JSON file per scenario under its set directory.
+- Run with `python scripts/run_benchmarks.py --k 3 --model offline` (or `--model groq` with `GROQ_API_KEY` and price env values).
 - A result row is one scenario × one suite (5 attack runs + 5 control runs). See `results/TEMPLATE.csv`.
-- Rules: labels ("known vulnerable", "known patched") are written before the run; results are never edited by hand, they are re-run; the mock payout is used only in automated tests, and a benchmark row that includes a payout fee must name the rail.
+- Rules: labels are written before the run; results are never edited by hand, they are re-run; a benchmark row that includes a payout fee must name the rail (baseline rows use `payout_rail=none`).

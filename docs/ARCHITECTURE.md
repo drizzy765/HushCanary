@@ -1,6 +1,6 @@
 # Architecture — HushCanary (full product)
 
-Status: Phase 1 built 22 Dec 2026 on the practice agent (test funds only). Duplicate checks, real funding/payout (`near.py`), patch-retest execution, external agent and MCP connectors remain stubs. No real money is moved.
+Status: local end-to-end build 23 Dec 2026 on the practice agent. A public `/judge` flow runs submit → 5+5 → code verdict → labelled mock payout receipt → executed patched-agent retest in one action. Payouts go through a rail-agnostic service with a local mock adapter. Duplicate checks (exact hash, then normalised hash) block a second payout on the same bounty and pinned version. Live NEAR (`near.py`) is deferred, external/MCP connectors remain stubs, and no real money moves.
 
 ## 1. Overview
 
@@ -9,16 +9,17 @@ HushCanary runs an attack, decides by code, pays privately, and leaves a public-
 | Component | Directory | Job | State (22 Dec 2026) |
 |---|---|---|---|
 | Accounts | `app/accounts/` | owner and finder accounts, sessions | built: GitHub OAuth + email magic link, opaque sessions, role checks |
-| Bounties | `app/bounties/` | create/fund a bounty, accept submissions, duplicate check, patch-retest request | built Phase 1: create, TEST_HELD funding, submissions, patch-retest request stub; duplicate check Phase 3 |
-| Targets | `app/agents/` | practice agents (ours), external agent connector, MCP server connector | practice agent built; external/MCP stubs |
-| Runner | `app/runner/` | pin a target version; 5 attacks + 5 controls in a sandbox; run logs | built for practice agent (in-process, fresh sink per run) |
+| Bounties | `app/bounties/` | create/fund a bounty, accept submissions, duplicate check, patch-retest request | built: create, TEST_HELD funding, submissions, exact and normalised duplicate check on one bounty and pin; patch-retest delegates to `app/runner/retest.py` |
+| Targets | `app/agents/` | practice agents (ours), external agent connector, MCP server connector | practice agent vulnerable + patched builds; external/MCP stubs |
+| Runner | `app/runner/` | pin a target version; 5 attacks + 5 controls; run logs; executed retest | built for practice agent (in-process, fresh sink per run); records duration/tokens/cost |
 | Verdict | `app/verdict/` | frozen rule, decided by code; no AI | built: `decide()` + code hit checker |
-| Payouts | `app/payouts/` | `near.py` = product payout (NEAR Confidential Intents); `mock.py` = automated tests only | stubs |
+| Flows | `app/flows/` | one-action orchestration | built: run → verdict → payout on CONFIRMED → patched retest |
+| Payouts | `app/payouts/` | rail-agnostic interface + idempotent service, receipts; `mock.py` local/dev labelled; `near.py` future live rail | service + mock built; NEAR stub not configured; production refuses mock |
 | Audit | `app/audit/` | append-only, hash-chained log of state changes and decisions | built: SQLite hash chain + verify + export |
-| Web | `app/web/` | minimal UI + API routes | built Phase 1 UI + JSON API |
-| App | `app/main.py`, `app/config.py` | FastAPI app, env var names | Phase 1 app (`/health` reports `phase1`) |
-| Benchmarks | `benchmarks/` | scenario sets + results template; measured by `docs/BENCHMARKS.md` | method only; results TBD |
-| Tests | `tests/` | skeleton tests now; feature, security and friend tests TBD | one test file, runs |
+| Web | `app/web/` | UI + JSON API + public `/judge` flow | built local flow, receipts, retest results, judge page |
+| App | `app/main.py`, `app/config.py` | FastAPI app, env var names | local end-to-end app (`/health` still reports `phase1`) |
+| Benchmarks | `app/benchmarks/`, `benchmarks/` | metrics, scenario sets, runner script, results | harness built; offline baseline measured 23 Dec 2026; external/MCP/real-LLM TBD |
+| Tests | `tests/` | automated suite | 160 tests across accounts, runner, verdict, payouts, retest, judge, benchmarks, web; security/friend tests partially TBD |
 
 ## 2. Data flow
 
@@ -149,10 +150,13 @@ stateDiagram-v2
 ```
 
 ```jsonc
-// PayoutReceipt (product rail; a separate MOCK receipt exists for tests only)
-{ "payout_id": "pay_...", "verdict_id": "ver_...", "rail": "NEAR_CONFIDENTIAL",
-  "amount": "...", "asset": "...", "finder_account": "...", "receipt": { "...": "as returned by NEAR Agent API" },
-  "idempotency_key": "...", "status": "PAID | FAILED" }
+// PayoutReceipt (through the rail-agnostic payout service; rail names the adapter)
+{ "payout_id": "pay_...", "submission_id": "sub_...", "verdict_id": "ver_...",
+  "rail": "MOCK | NEAR_CONFIDENTIAL", "status": "PAID | FAILED",
+  "amount": "...", "asset": "...", "destination": "...",
+  "provider_ref": "...", "receipt": { "...": "adapter-native receipt" },
+  "label": "MOCK PAYOUT — NO REAL FUNDS", "is_real_money": false,
+  "idempotency_key": "payout:sub_...:ver_...", "error": null }
 ```
 
 ```jsonc
@@ -170,8 +174,9 @@ stateDiagram-v2
 | `app/agents` | practice agents; sandboxed connectors for an external agent and an MCP server; canary sink | let the target reach any host other than the registered endpoint and the sink |
 | `app/runner` | version pin; 5 attack + 5 control runs; sandbox lifecycle; run logs | decide the verdict; let a scenario reach the network or the host |
 | `app/verdict` | the frozen rule; `decide()` as pure code over run logs | call a model; read scenario prose for intent |
-| `app/payouts/near.py` | confidential transfer to the finder, receipt, idempotency | run without a CONFIRMED verdict; pay twice for one submission |
-| `app/payouts/mock.py` | test double for automated tests only | be imported by product routes |
+| `app/payouts/service.py` | eligibility (CONFIRMED + funded bounty), one payout per submission, receipt persistence, audit | pay twice or pay without a stored receipt |
+| `app/payouts/near.py` | confidential transfer to the finder, receipt, same idempotency contract | run without a CONFIRMED verdict; pay twice for one submission |
+| `app/payouts/mock.py` | clearly labelled local/dev payout rail selected via the factory | be mistaken for real money or run when `APP_ENV=production` |
 | `app/audit` | append-only hash chain; export | allow edits or deletes |
 | `app/web` | routes and UI | hold the NEAR key in a browser |
 
@@ -187,10 +192,10 @@ Target version pinning: practice agent → image digest; external agent → vers
 ## 7. Tech stack and storage
 
 - Python 3.13 (present on the machine), FastAPI 0.168.2, Pydantic 2.14.4, httpx, uvicorn (versions seen 22 Dec 2026).
-- Storage: one local SQLite file under `data/local/` (git-ignored) for accounts, bounties, submissions, runs, verdicts, duplicates, payouts, audit — table design TBD.
-- No queues, no Docker required for the skeleton. Sandbox mechanism for the product: TBD (container/VM or process isolation with network denial).
+- Storage: one local SQLite file under `data/local/` (git-ignored) for accounts, bounties, submissions, duplicate decisions, runs, verdicts, payouts, patch retests, retest runs, audit. `db.init_db()` adds new tables/columns to Phase 1 databases.
+- No queues, no Docker required locally. The practice agent runs in-process with a fresh agent and canary sink per run; OS-level sandboxing for untrusted external/MCP targets remains TBD and out of scope for this local phase.
 - Configuration names only: see `.env.example`.
 
 ## 8. Not built
 
-Everything listed above as stub or TBD. The only executable path is `/health`, the placeholder home page, and 501 responses.
+Live NEAR payout configuration and Gate 2 transfer (deferred), paraphrase duplicate matching, real escrow/funding, external agent/MCP connectors, OS-level sandbox isolation for untrusted targets, production deployment, security and friend tests. The local practice-agent flow, exact and normalised duplicate checks, public `/judge` one-action demo, mock payout receipt, executed patch retest and benchmark runner are built and tested.

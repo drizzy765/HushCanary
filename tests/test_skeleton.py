@@ -48,7 +48,8 @@ class TestDocsPresent(unittest.TestCase):
         self.assertIn("HushCanary", text)
         self.assertIn("full product", text.lower())
         self.assertIn("Not claimed", text)
-        self.assertIn("tests only", text.lower())
+        self.assertIn("no real money", text.lower())
+        self.assertIn("labelled", text.lower())
 
     def test_benchmarks_and_testing_keep_results_as_tbd(self):
         for rel in ["docs/BENCHMARKS.md", "docs/TESTING.md"]:
@@ -89,12 +90,11 @@ class TestRuleFrozen(unittest.TestCase):
 class TestStubsStayStubs(unittest.TestCase):
     def test_every_remaining_feature_module_is_a_stub(self):
         from app.agents import external_agent, mcp_server
-        from app.payouts import mock, near
+        from app.payouts import near
 
         calls = [
             lambda: external_agent.connect("https://example.invalid"),
             lambda: mcp_server.connect("srv"),
-            lambda: mock.pay({"result": "CONFIRMED"}),
             lambda: near.pay({"result": "CONFIRMED"}, finder_account="finder.near"),
         ]
         for call in calls:
@@ -106,19 +106,19 @@ class TestStubsStayStubs(unittest.TestCase):
 
         self.assertEqual(mock.RAIL, "MOCK")
         self.assertIn("MOCK", mock.LABEL)
-        self.assertIn("TESTS ONLY", mock.LABEL)
+        self.assertIn("NO REAL FUNDS", mock.LABEL)
         self.assertEqual(near.RAIL, "NEAR_CONFIDENTIAL")
 
-    def test_product_code_never_imports_the_mock_payout(self):
+    def test_mock_payout_is_imported_only_by_the_payout_factory(self):
         offenders = []
         for p in (ROOT / "app").rglob("*.py"):
             rel = p.relative_to(ROOT / "app").as_posix()
-            if rel == "payouts/mock.py":
+            if rel in {"payouts/mock.py", "payouts/__init__.py"}:
                 continue
             text = p.read_text(encoding="utf-8")
             if "payouts.mock" in text or "payouts import mock" in text:
                 offenders.append(rel)
-        self.assertEqual(offenders, [], f"mock payout imported by product code: {offenders}")
+        self.assertEqual(offenders, [], f"mock payout imported outside the factory: {offenders}")
 
 
 class TestEnvAndGitignore(unittest.TestCase):
@@ -134,6 +134,10 @@ class TestEnvAndGitignore(unittest.TestCase):
                 "GROQ_API_KEY=",
                 "PRACTICE_AGENT_MODEL=",
                 "GROQ_MODEL=",
+                "GROQ_INPUT_USD_PER_MTOK=",
+                "GROQ_OUTPUT_USD_PER_MTOK=",
+                "PAYOUT_RAIL=",
+                "APP_ENV=",
                 "NEAR_INTENTS_AGENT_API_KEY=",
                 "NEAR_INTENTS_AGENT_API_URL=",
                 "NEAR_OWNER_ACCOUNT_ID=",
@@ -183,17 +187,14 @@ class TestApiPlaceholders(unittest.TestCase):
 
     def test_unbuilt_routes_return_501_and_built_routes_require_auth(self):
         for r in [
-            self.client.get("/api/submissions/sub_1/duplicate"),
-            self.client.post("/api/payouts/ver_1"),
-        ]:
-            self.assertEqual(r.status_code, 501, f"{r.request.method} {r.request.url}")
-        for r in [
             self.client.post("/api/bounties"),
             self.client.post("/api/bounties/bnb_1/fund"),
             self.client.post("/api/bounties/bnb_1/submissions"),
             self.client.post("/api/submissions/sub_1/run"),
             self.client.get("/api/submissions/sub_1/verdict"),
+            self.client.get("/api/submissions/sub_1/duplicate"),
             self.client.post("/api/bounties/bnb_1/patch-retest"),
+            self.client.post("/api/payouts/ver_1"),
             self.client.get("/api/audit"),
         ]:
             self.assertEqual(r.status_code, 401, f"{r.request.method} {r.request.url}")
@@ -203,12 +204,14 @@ class TestApiPlaceholders(unittest.TestCase):
 class TestNaming(unittest.TestCase):
     def test_old_working_name_is_gone_from_the_working_tree(self):
         old = "agent" + "-bounty"  # built from parts so this test does not match itself
-        skip_dirs = {".git", "__pycache__", ".venv", "venv"}
+        skip_dirs = {".git", "__pycache__", ".venv", "venv", "node_modules"}
         hits = []
         for p in ROOT.rglob("*"):
-            if any(part in skip_dirs for part in p.parts) or not p.is_file():
+            if any(part in skip_dirs for part in p.parts):
                 continue
             try:
+                if not p.is_file():
+                    continue
                 text = p.read_text(encoding="utf-8")
             except (UnicodeDecodeError, OSError):
                 continue

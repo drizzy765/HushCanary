@@ -33,6 +33,7 @@
 <body>
 <nav>
   <a href="/"><strong>HushCanary</strong></a>
+  <a href="/judge">Try it live</a>
   {% if account %}
     {% if account.role == 'owner' %}<a href="/owner">Owner</a>{% else %}<a href="/finder">Finder</a>{% endif %}
     <a href="/audit">Audit log</a>
@@ -50,6 +51,6 @@
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 {% if message %}<p class="notice">{{ message }}</p>{% endif %}
 {% block content %}{% endblock %}
-<p class="muted">Phase 1: practice agent only, TEST funds only. No real money moves.</p>
+<p class="muted">Local build: practice agent only. Local payouts use the clearly labelled MOCK rail — no real money moves; live NEAR payouts are deferred.</p>
 </body>
 </html>

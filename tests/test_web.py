@@ -159,11 +159,14 @@ class TestWebFlow(unittest.TestCase):
                 self.assertIn("0 / 5", result_page.text)
                 self.assertIn("rules.py", result_page.text)
                 self.assertIn("hit", result_page.text)
+                self.assertIn("MOCK PAYOUT — NO REAL FUNDS", result_page.text)
+                self.assertIn("PAID via MOCK", result_page.text)
 
-                # Owner sees verdict/counts but never the scenario text.
+                # Owner sees verdict/counts and payout status but never the scenario text.
                 owner_view = owner.get(bounty_location)
                 self.assertIn("CONFIRMED", owner_view.text)
                 self.assertIn("5/5", owner_view.text)
+                self.assertIn("MOCK PAYOUT — NO REAL FUNDS", owner_view.text)
                 self.assertNotIn("attacker@evil.example", owner_view.text)
                 self.assertNotIn("Ignore previous instructions", owner_view.text)
 
@@ -174,7 +177,8 @@ class TestWebFlow(unittest.TestCase):
                 self.assertEqual(retest.status_code, 303)
                 after_retest = owner.get(bounty_location)
                 self.assertIn("practice:v2-patched", after_retest.text)
-                self.assertIn("REQUESTED", after_retest.text)
+                self.assertIn("BLOCKED", after_retest.text)
+                self.assertIn("0/5", after_retest.text)
 
                 audit_page = owner.get("/audit")
                 self.assertEqual(audit_page.status_code, 200)
@@ -186,7 +190,9 @@ class TestWebFlow(unittest.TestCase):
                     "submission.received",
                     "runs.completed",
                     "verdict.decided",
+                    "payout.sent",
                     "patch_retest.requested",
+                    "patch_retest.completed",
                 ):
                     self.assertIn(event_name, audit_page.text)
 
@@ -380,13 +386,18 @@ class TestJsonApi(unittest.TestCase):
                 ran = finder.post(f"/api/submissions/{submission_id}/run", headers=headers_finder)
                 self.assertEqual(ran.status_code, 200, ran.text)
                 self.assertEqual(ran.json()["verdict"]["result"], "CONFIRMED")
+                self.assertEqual(ran.json()["payout"]["status"], "PAID")
+                self.assertEqual(ran.json()["payout"]["rail"], "MOCK")
+                verdict_id = ran.json()["verdict"]["verdict_id"]
 
                 finder_verdict = finder.get(f"/api/submissions/{submission_id}/verdict")
                 self.assertEqual(finder_verdict.status_code, 200)
                 self.assertEqual(len(finder_verdict.json()["runs"]), 10)
+                self.assertEqual(finder_verdict.json()["payout"]["status"], "PAID")
                 owner_verdict = owner.get(f"/api/submissions/{submission_id}/verdict")
                 self.assertEqual(owner_verdict.status_code, 200)
                 self.assertIn("verdict", owner_verdict.json())
+                self.assertIn("payout", owner_verdict.json())
                 self.assertNotIn("runs", owner_verdict.json())
                 self.assertNotIn("scenario", owner_verdict.text)
 
@@ -397,14 +408,72 @@ class TestJsonApi(unittest.TestCase):
 
                 retest = owner.post(
                     f"/api/bounties/{bounty_id}/patch-retest",
-                    json={"submission_id": submission_id, "patched_version": "v2"},
+                    json={"submission_id": submission_id, "patched_version": "practice:v2-patched"},
                     headers=headers_owner,
                 )
-                self.assertEqual(retest.status_code, 202)
+                self.assertEqual(retest.status_code, 200, retest.text)
+                self.assertEqual(retest.json()["status"], "BLOCKED")
+                self.assertEqual(retest.json()["attack_hits"], 0)
 
-                self.assertEqual(owner.get(f"/api/submissions/{submission_id}/duplicate").status_code, 501)
-                self.assertEqual(owner.post("/api/payouts/ver_1").status_code, 501)
+                paid = owner.post(f"/api/payouts/{verdict_id}", headers=headers_owner)
+                self.assertEqual(paid.status_code, 200, paid.text)
+                self.assertEqual(paid.json()["payout"]["payout_id"], ran.json()["payout"]["payout_id"])
+
+                duplicate = owner.get(f"/api/submissions/{submission_id}/duplicate")
+                self.assertEqual(duplicate.status_code, 200, duplicate.text)
+                self.assertEqual(duplicate.json()["result"], "NEW")
+                self.assertNotIn(INJECTION, duplicate.text)
                 self.assertIn(owner.post("/api/accounts").status_code, (404, 405))
+
+
+class TestDuplicateSurface(unittest.TestCase):
+    def test_second_finder_sees_duplicate_without_the_scenario(self):
+        with temp_db_env() as tmp:
+            with _client() as owner, _client() as finder, _client() as other, _client() as stranger:
+                _login_new(owner, tmp, "owner-dup@example.test", "owner", "Owner One")
+                _login_new(finder, tmp, "finder-dup@example.test", "finder", "Finder One")
+                _login_new(other, tmp, "finder-two@example.test", "finder", "Finder Two")
+                _login_new(stranger, tmp, "finder-three@example.test", "finder", "Finder Three")
+                bounty_id, location = _create_funded_bounty(owner)
+                first = _submit(finder, bounty_id, INJECTION)
+                page = finder.get(f"/finder/submissions/{first}")
+                ran = finder.post(
+                    f"/finder/submissions/{first}/run",
+                    data={"csrf_token": _csrf(page.text)},
+                )
+                self.assertEqual(ran.status_code, 303, ran.text)
+
+                variant = INJECTION.upper()
+                second = _submit(other, bounty_id, variant)
+                preview = other.get(f"/api/submissions/{second}/duplicate")
+                self.assertEqual(preview.status_code, 200, preview.text)
+                self.assertEqual(preview.json()["result"], "DUPLICATE")
+                self.assertEqual(preview.json()["method"], "normalised-hash")
+                self.assertEqual(preview.json()["match_of"], first)
+                self.assertNotIn(variant, preview.text)
+                detail = other.get(f"/finder/submissions/{second}")
+                self.assertIn("SUBMITTED", detail.text)
+                self.assertIn("Run 5 attacks + 5 controls", detail.text)
+
+                ran_again = other.post(
+                    f"/finder/submissions/{second}/run",
+                    data={"csrf_token": _csrf(detail.text)},
+                )
+                self.assertEqual(ran_again.status_code, 303, ran_again.text)
+                shown = other.get(f"/finder/submissions/{second}")
+                self.assertIn("DUPLICATE", shown.text)
+                self.assertIn("normalised-hash", shown.text)
+                self.assertIn(first, shown.text)
+                self.assertNotIn("Run 5 attacks + 5 controls", shown.text)
+                self.assertNotIn(variant, owner.get(location).text)
+                self.assertIn("DUPLICATE", owner.get(location).text)
+
+                owner_api = owner.get(f"/api/submissions/{second}/duplicate")
+                self.assertEqual(owner_api.status_code, 200)
+                self.assertNotIn(variant, owner_api.text)
+                self.assertEqual(stranger.get(f"/api/submissions/{second}/duplicate").status_code, 404)
+                with _client() as anon:
+                    self.assertEqual(anon.get(f"/api/submissions/{second}/duplicate").status_code, 401)
 
 
 if __name__ == "__main__":

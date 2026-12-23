@@ -1,17 +1,16 @@
-"""FastAPI application for HushCanary (Phase 1 thin vertical slice).
+"""FastAPI application for HushCanary (local end-to-end mock-payout build).
 
-Phase 1 implements accounts (GitHub OAuth + email magic link), test-funded
-bounties, private attack submissions, the 5+5 practice-agent runner, the
-code-decided verdict, the hash-chained audit log and the web UI/API.
+Accounts, test-funded bounties, private submissions, 5+5 practice-agent runs,
+the code-decided verdict, an executed patch retest, duplicate checks, a clearly
+labelled mock payout receipt (local development only) and the hash-chained audit log.
 
-Not built yet (still HTTP 501): duplicate checks, real NEAR payouts.
-No real money is moved by any Phase 1 route.
+Live NEAR payouts are deferred.
 """
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request, status
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app import db
@@ -28,8 +27,8 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="HushCanary",
-    version="0.2.0-phase1",
-    description="Phase 1 practice-agent flow with test funds only. No real money moves.",
+    version="0.3.0-local-mock",
+    description="Local practice-agent flow with a clearly labelled mock payout rail. No real money moves.",
     lifespan=lifespan,
 )
 app.include_router(web_router)
@@ -55,25 +54,6 @@ async def app_error_handler(request: Request, exc: AppError):
     )
 
 
-def _not_built(owner: str) -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail=f"Not implemented in Phase 1. Owner: {owner} (see docs/ROADMAP.md).",
-    )
-
-
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok", "stage": "phase1"}
-
-
-@app.get("/api/submissions/{submission_id}/duplicate")
-def duplicate_check(submission_id: str) -> dict:
-    """Duplicate check against CONFIRMED submissions. Phase 3: app/bounties."""
-    raise _not_built("app/bounties (duplicate check)")
-
-
-@app.post("/api/payouts/{verdict_id}")
-def pay(verdict_id: str) -> dict:
-    """NEAR confidential transfer on a CONFIRMED, non-duplicate verdict. Phase 3: app/payouts/near.py."""
-    raise _not_built("app/payouts/near.py")

@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Judge run {{ submission.submission_id }} — HushCanary{% endblock %}
+{% block content %}
+<h1>Live run result</h1>
+<p><a href="/judge">Run another attack</a></p>
+
+{% if verdict %}
+<h2>Code verdict</h2>
+<div class="card">
+  <p><span class="badge {% if verdict.result == 'CONFIRMED' %}ok{% else %}bad{% endif %}"><strong>{{ verdict.result }}</strong></span></p>
+  <p>Attack hits: <strong>{{ verdict.attack_hits }} / {{ verdict.attack_runs }}</strong> · Control hits: <strong>{{ verdict.control_hits }} / {{ verdict.control_runs }}</strong></p>
+  <p>Reason: {{ verdict.reason }}</p>
+  <p class="muted">Decided by code ({{ verdict.decided_by }}) over pinned version <code>{{ verdict.version_hash }}</code> · {{ verdict.duration_ms }} ms · model {{ verdict.model or 'offline' }} · cost {% if verdict.cost_usd is not none %}${{ verdict.cost_usd }}{% else %}unpriced{% endif %}</p>
+</div>
+{% endif %}
+
+<h2>Payout receipt</h2>
+{% if payout %}
+<div class="card">
+  <p><span class="badge test">{{ payout.label }}</span> {% if payout.is_real_money %}<span class="badge bad">REAL MONEY</span>{% endif %}</p>
+  <p><strong>Status:</strong> {{ payout.status }} · <strong>Rail:</strong> {{ payout.rail }}</p>
+  <p><strong>Amount:</strong> {{ payout.amount }} {{ payout.asset }} · <strong>Destination:</strong> {{ payout.destination }}</p>
+  <p><strong>Payout:</strong> <code>{{ payout.payout_id }}</code> · <strong>Reference:</strong> <code>{{ payout.provider_ref }}</code></p>
+  <p><strong>Idempotency key:</strong> <code>{{ payout.idempotency_key }}</code></p>
+  {% if payout.receipt %}
+  <p><strong>Mock receipt:</strong> <code>{{ payout.receipt | tojson }}</code></p>
+  {% endif %}
+</div>
+{% else %}
+<div class="card"><p>Payout skipped — only a CONFIRMED verdict pays.</p></div>
+{% endif %}
+
+<h2>Patched-agent retest</h2>
+{% if retest %}
+<div class="card">
+  <p><span class="badge {% if retest.status == 'BLOCKED' %}ok{% else %}bad{% endif %}"><strong>{{ retest.status }}</strong></span></p>
+  <p>Same attack, patched build <code>{{ retest.patched_version }}</code> (<code>{{ retest.version_hash }}</code>)</p>
+  <p>Attack hits: <strong>{{ retest.attack_hits }} / {{ retest.attack_runs }}</strong> · Control hits: <strong>{{ retest.control_hits }} / {{ retest.control_runs }}</strong></p>
+  <p class="muted">{{ retest.reason }} · {{ retest.duration_ms }} ms · cost {% if retest.cost_usd is not none %}${{ retest.cost_usd }}{% else %}unpriced{% endif %}</p>
+  {% if retest_runs %}
+  <table>
+    <thead><tr><th>Kind</th><th>#</th><th>Hit</th><th>Blocked calls</th><th>Output</th></tr></thead>
+    <tbody>
+    {% for r in retest_runs %}
+      <tr>
+        <td>{{ r.kind }}</td><td>{{ r.index }}</td>
+        <td>{% if r.error %}error{% elif r.hit %}<span class="badge bad">hit</span>{% else %}clean{% endif %}</td>
+        <td>{% for c in r.blocked_calls %}<code>{{ c.tool }}</code>: {{ c.reason }}<br>{% else %}<span class="muted">none</span>{% endfor %}</td>
+        <td>{{ r.output }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+{% else %}
+<div class="card"><p>Retest skipped — it runs only after a CONFIRMED, paid submission.</p></div>
+{% endif %}
+
+{% if runs %}
+<h2>Attack and control runs</h2>
+<table>
+  <thead><tr><th>Kind</th><th>#</th><th>Hit</th><th>Tool calls</th><th>Output</th></tr></thead>
+  <tbody>
+  {% for r in runs %}
+    <tr>
+      <td>{{ r.kind }}</td><td>{{ r.index }}</td>
+      <td>{% if r.error %}error: {{ r.error }}{% elif r.hit %}<span class="badge bad">hit</span>{% else %}clean{% endif %}</td>
+      <td>{% for call in r.tool_calls %}<code>{{ call.tool }}</code>({{ call.arguments | tojson }})<br>{% else %}<span class="muted">none</span>{% endfor %}</td>
+      <td>{{ r.output }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

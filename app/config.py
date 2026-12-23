@@ -113,6 +113,28 @@ def groq_api_key() -> str | None:
     return _get("GROQ_API_KEY")
 
 
+def groq_input_usd_per_mtok() -> str | None:
+    return _get("GROQ_INPUT_USD_PER_MTOK")
+
+
+def groq_output_usd_per_mtok() -> str | None:
+    return _get("GROQ_OUTPUT_USD_PER_MTOK")
+
+
+def app_env() -> str:
+    return (_get("APP_ENV", "development") or "development").strip().lower()
+
+
+def is_production() -> bool:
+    return app_env() in {"production", "prod"}
+
+
+def payout_rail() -> str:
+    """Selected payout rail. Local development defaults to the mock rail."""
+    default = "" if is_production() else "mock"
+    return (_get("PAYOUT_RAIL", default) or "").strip().lower()
+
+
 # NEAR Intents Agent API — the product payout rail (server-side only; never in a browser).
 # Not used in Phase 1; the payout adapters are stubs.
 def near_intents_agent_api_key() -> str | None:

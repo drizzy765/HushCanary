@@ -2,6 +2,8 @@
 
 Target length **60 s** (hard cap). Recorded against the **finished product**: two real accounts, a funded bounty, a real NEAR Confidential Intents payout with a receipt, a patched target and a blocked retest. No mock payout appears in this video, and no number is read out that is not on screen.
 
+**Local-build note (23 Dec 2026):** live NEAR is deferred until Gate 2 resumes. While recording the local `/judge` flow for internal review, the MOCK rail must stay visibly labelled `MOCK PAYOUT — NO REAL FUNDS`, and the narration must not claim a real confidential transfer. The script below remains the target for the finished live-rail video.
+
 ## Pre-record checklist
 
 - [ ] Product is on its `v1.0` tag; the run shown is from that version.

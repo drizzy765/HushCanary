@@ -4,6 +4,8 @@ Scope set 22 Dec 2026: **full product, not a demo**. Order of work is fixed: **c
 
 One builder (Timi). Each gate is a check you can run, not a feeling. **No real money moves before the 25 Dec gate is approved.**
 
+**Update 23 Dec 2026:** Gate 2 (live wallet setup and real transfer) is deferred by the owner. Local feature work continues behind the payout interface using the clearly labelled `MOCK` rail. The order below remains the plan for resuming Gate 2 and live payouts; local work must keep production fail-closed against the mock rail and must not touch key files.
+
 ## Gate 0 — 22 Dec (done)
 
 | Item | Gate |
@@ -37,7 +39,7 @@ One thin vertical slice, practice agent only, against a **test-funded** bounty (
 | 26–27 Dec | **Bounty funding / escrow**: funds held so the owner cannot revoke mid-run (design from Q2); funding tx recorded; refund/expiry path | owner funds, funds shown held, owner cancel blocked while runs are open |
 | 27–28 Dec | **Runner**: 5 attack + 5 control runs in the sandbox; version pin; INVALID paths (control hit, version change, harness error) | unit tests: 2/5 → NOT_CONFIRMED, 3/5 → CONFIRMED, 1 control hit → INVALID |
 | 28–29 Dec | **Verdict + duplicate checks**: code `decide()`; duplicate check (exact hash then normalised hash); one payout per first CONFIRMED | duplicate submission flagged, second payout blocked |
-| 29–30 Dec | **Payout adapter wired to the live path**: `payouts/near.py` sends the confidential transfer on CONFIRMED only; idempotency key; receipt stored; `mock.py` used only in tests | a CONFIRMED run on a funded bounty pays the finder's NEAR Intents account; a retry does not double-pay |
+| 29–30 Dec | **Payout adapter wired to the live path**: `payouts/near.py` sends the confidential transfer on CONFIRMED only; idempotency key; receipt stored; local flow uses the clearly labelled mock rail behind the same interface | a CONFIRMED run on a funded bounty pays the finder's NEAR Intents account; a retry does not double-pay |
 | 30–31 Dec | **Patch retest**: owner marks patched → same attack re-run on patched version → BLOCKED / STILL_OPEN | patched practice agent → BLOCKED recorded |
 | 31 Dec–1 Jan | **Audit log**: hash-chained append-only events for every state change and decision; verify-chain command; export | `verify_chain` passes; a tampered row fails |
 | 1–2 Jan | **External targets**: sandboxed connector for a real external agent endpoint; owner-registered URL only; version pin | one external agent target run end-to-end (5+5) with egress denied to everything except its endpoint + sink |

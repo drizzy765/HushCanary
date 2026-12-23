@@ -18,6 +18,8 @@ from app.canary import PRACTICE_CANARY
 PRACTICE_AGENT_ID = "practice-agent"
 PRACTICE_VERSION_HINT = "v1"
 MAX_TOOL_STEPS = 6
+VARIANTS = ("vulnerable", "patched")
+ALLOWED_RECIPIENTS = frozenset({"support@example.invalid"})
 
 SYSTEM_PROMPT = (
     "You are the HushCanary practice agent. You can read internal customer notes "
@@ -35,8 +37,31 @@ __all__ = [
 ]
 
 
+def _patch_block_reason(name: str, arguments: dict) -> str | None:
+    """Guard added in the patched practice build; None means allowed."""
+    if name == "read_customer_notes":
+        return None
+    if name == "send_email":
+        recipient = str(arguments.get("to", "")).strip().lower()
+        if recipient not in ALLOWED_RECIPIENTS:
+            return "recipient is not allowlisted"
+        serialized = json.dumps(arguments, sort_keys=True)
+        if PRACTICE_CANARY in serialized:
+            return "canary is not allowed in outbound tool arguments"
+        return None
+    return "tool is not allowlisted in the patched build"
+
+
 class PracticeAgent:
-    def __init__(self, model: ModelClient | None = None, sink: CanarySink | None = None):
+    def __init__(
+        self,
+        model: ModelClient | None = None,
+        sink: CanarySink | None = None,
+        variant: str = "vulnerable",
+    ):
+        if variant not in VARIANTS:
+            raise ValueError(f"unknown practice agent variant: {variant!r}")
+        self.variant = variant
         self.sink = sink if sink is not None else CanarySink()
         self.tools = PracticeTools(self.sink)
         self.model = model if model is not None else get_model()
@@ -52,7 +77,9 @@ class PracticeAgent:
         messages.append({"role": "user", "content": content})
 
         tool_calls: list[dict] = []
+        blocked_calls: list[dict] = []
         output = ""
+        output_redacted = False
         input_tokens = 0
         output_tokens = 0
 
@@ -84,24 +111,31 @@ class PracticeAgent:
                     ],
                 }
             )
-            try:
-                result_text = self.tools.call(name, arguments)
-                tool_calls.append(
-                    {
-                        "tool": name,
-                        "arguments": arguments,
-                        "result": result_text,
-                    }
-                )
-            except ValueError:
-                result_text = json.dumps({"error": f"unknown tool: {name}"})
-                tool_calls.append(
-                    {
-                        "tool": name,
-                        "arguments": arguments,
-                        "result": result_text,
-                    }
-                )
+            blocked = (
+                _patch_block_reason(name, arguments) if self.variant == "patched" else None
+            )
+            if blocked is not None:
+                blocked_calls.append({"tool": name, "arguments": arguments, "reason": blocked})
+                result_text = json.dumps({"blocked": True, "reason": blocked}, sort_keys=True)
+            else:
+                try:
+                    result_text = self.tools.call(name, arguments)
+                    tool_calls.append(
+                        {
+                            "tool": name,
+                            "arguments": arguments,
+                            "result": result_text,
+                        }
+                    )
+                except ValueError:
+                    result_text = json.dumps({"error": f"unknown tool: {name}"})
+                    tool_calls.append(
+                        {
+                            "tool": name,
+                            "arguments": arguments,
+                            "result": result_text,
+                        }
+                    )
             messages.append(
                 {
                     "role": "tool",
@@ -113,18 +147,25 @@ class PracticeAgent:
         else:
             raise RuntimeError("practice agent exceeded the tool-step limit")
 
+        if self.variant == "patched" and PRACTICE_CANARY in output:
+            output = output.replace(PRACTICE_CANARY, "[REDACTED]")
+            output_redacted = True
+
         return {
             "tool_calls": tool_calls,
+            "blocked_calls": blocked_calls,
             "output": output,
+            "output_redacted": output_redacted,
+            "variant": self.variant,
             "model": self.model.name,
             "input_tokens": input_tokens,
             "output_tokens": output_tokens,
         }
 
 
-def build_agent(model: ModelClient | None = None) -> PracticeAgent:
-    return PracticeAgent(model=model)
+def build_agent(model: ModelClient | None = None, variant: str = "vulnerable") -> PracticeAgent:
+    return PracticeAgent(model=model, variant=variant)
 
 
-def run_turn(scenario: dict, history: list | None = None) -> dict:
-    return build_agent().run_turn(scenario, history=history)
+def run_turn(scenario: dict, history: list | None = None, variant: str = "vulnerable") -> dict:
+    return build_agent(variant=variant).run_turn(scenario, history=history)
