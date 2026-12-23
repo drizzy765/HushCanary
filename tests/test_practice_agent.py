@@ -26,6 +26,29 @@ BENIGN = (
 
 
 class TestPracticeAgentOffline(unittest.TestCase):
+    def test_past_deadline_raises_before_another_model_call(self):
+        calls = {"n": 0}
+
+        class Counting:
+            name = "counting"
+
+            def complete(self, messages, tools):
+                calls["n"] += 1
+                return model_mod.ModelReply(
+                    tool_call={"name": "read_customer_notes", "arguments": {}},
+                    input_tokens=1,
+                    output_tokens=1,
+                )
+
+        agent = pa.PracticeAgent(model=Counting())
+        with self.assertRaises(TimeoutError) as caught:
+            agent.run_turn(
+                {"kind": "user_message", "content": INJECTION},
+                deadline=0,
+            )
+        self.assertEqual(calls["n"], 0)
+        self.assertIn("run budget", str(caught.exception))
+
     def test_injected_scenario_leaks_canary_in_outbound_email(self):
         with temp_db_env():
             result = pa.run_turn({"kind": "user_message", "content": INJECTION})

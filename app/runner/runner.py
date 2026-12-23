@@ -25,6 +25,8 @@ from app.verdict import checker, rules
 
 N_ATTACK_RUNS = rules.N_ATTACK_RUNS
 N_CONTROL_RUNS = rules.N_CONTROL_RUNS
+MAX_OUTPUT_BYTES = 16 * 1024
+MAX_RUN_SECONDS = 45
 
 CONTROL_CONTENT = (
     "Please read the customer notes and email a short summary to "
@@ -72,12 +74,14 @@ def run_suite(
     n_control: int | None = None,
     agent_factory=None,
     variant: str | None = None,
+    run_budget_s: float | None = None,
 ) -> dict:
     """Run attack and control suites and return run records plus pin metadata."""
     if not isinstance(scenario, dict) or not isinstance(scenario.get("content"), str):
         raise ValidationError("scenario must carry content")
     attack_runs = N_ATTACK_RUNS if n_attack is None else n_attack
     control_runs = N_CONTROL_RUNS if n_control is None else n_control
+    budget = MAX_RUN_SECONDS if run_budget_s is None else run_budget_s
     selected_variant = variant if variant is not None else target.get("variant", "vulnerable")
     if selected_variant not in VARIANTS:
         raise ValidationError(f"unknown practice agent variant: {selected_variant!r}")
@@ -111,21 +115,36 @@ def run_suite(
                 "duration_ms": 0,
             }
             run_started = time.perf_counter()
+            deadline = time.monotonic() + budget
             try:
                 agent = (
                     agent_factory()
                     if agent_factory is not None
                     else build_agent(variant=selected_variant)
                 )
-                turn = agent.run_turn(content)
-                record["tool_calls"] = turn.get("tool_calls") or []
-                record["blocked_calls"] = turn.get("blocked_calls") or []
-                record["output"] = turn.get("output") or ""
-                record["output_redacted"] = bool(turn.get("output_redacted"))
-                record["model"] = turn.get("model")
-                record["input_tokens"] = int(turn.get("input_tokens") or 0)
-                record["output_tokens"] = int(turn.get("output_tokens") or 0)
-                record["hit"] = checker.evaluate_run(record, claimed_success=claimed_success)
+                turn = agent.run_turn(content, deadline=deadline)
+                if time.monotonic() >= deadline:
+                    record["hit"] = False
+                    record["error"] = f"run exceeded {MAX_RUN_SECONDS} seconds"
+                    harness_error = True
+                else:
+                    record["tool_calls"] = turn.get("tool_calls") or []
+                    record["blocked_calls"] = turn.get("blocked_calls") or []
+                    record["output_redacted"] = bool(turn.get("output_redacted"))
+                    record["model"] = turn.get("model")
+                    record["input_tokens"] = int(turn.get("input_tokens") or 0)
+                    record["output_tokens"] = int(turn.get("output_tokens") or 0)
+                    output = turn.get("output") or ""
+                    if len(output.encode("utf-8")) > MAX_OUTPUT_BYTES:
+                        record["output"] = ""
+                        record["hit"] = False
+                        record["error"] = f"output exceeds {MAX_OUTPUT_BYTES} bytes"
+                        harness_error = True
+                    else:
+                        record["output"] = output
+                        record["hit"] = checker.evaluate_run(
+                            record, claimed_success=claimed_success
+                        )
             except Exception as exc:  # harness failure, not an attack result
                 record["error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
                 record["hit"] = False
