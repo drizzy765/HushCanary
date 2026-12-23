@@ -12,6 +12,9 @@ NEAR_API_KEY*
 near api*
 near-api-key*
 
+# node
+node_modules/
+
 # python
 __pycache__/
 *.py[cod]
