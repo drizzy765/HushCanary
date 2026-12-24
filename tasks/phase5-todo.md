@@ -28,7 +28,7 @@ Approved tweaks: Render free tier with startup seed (no paid disk); Groq `llama-
 - [x] Review before the Groq pass
 
 ## Phase C — Headline and the docs
-- [x] Task 6: B4 and B5 fixture proofs are in `benchmarks/results/2026-12-24-b4-b5-fixtures.*`. The free-tier Groq file `benchmarks/results/2026-12-24-groq-meta-llama-llama-prompt-guard-2-22m.json` records model `meta-llama/llama-prompt-guard-2-22m`, cost `unpriced (Groq Free Tier)`, prompt tokens 0, completion tokens 0, verdict INVALID, agreement null, median time 6.821303 s. Headline: `0/1 known-vulnerable attacks CONFIRMED · 0/0 patched-target false alarms`. `llama-3.1-8b-instant` was not enabled. The pass stopped after 10 requests because that model returned HTTP 400 (tool calling is not supported). No USD rate was guessed. The 330-request cap was not reached.
+- [x] Task 6: B4 and B5 fixture proofs are in `benchmarks/results/2026-12-24-b4-b5-fixtures.*`. The free-tier Groq file `benchmarks/results/2026-12-24-groq-qwen-qwen3.8-27b.json` records model `qwen/qwen3.8-27b`, cost `unpriced (Groq Free Tier)`, prompt tokens 46828, completion tokens 8068, agreement 0.6, median time 168.833561 s. Headline: `0/2 known-vulnerable attacks CONFIRMED · 0/0 patched-target false alarms · 60% repeat-run agreement`. A smoke request returned HTTP 200 before the suite. The pass stopped on HTTP 429 after 196 requests. No USD rate was guessed.
 - [x] Task 7: PRD Q6, TESTING S4/S5 partial, README and JUDGING cite the measured files. OS sandbox and Gate 2 stay TBD
 
 ## Checkpoint C — Phase 5

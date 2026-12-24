@@ -272,7 +272,7 @@ approved inside the cap.
 - [x] The free-tier pass stops at 330 chat requests and does not guess a USD rate
 - [x] README and `docs/BENCHMARKS.md` quote the Groq headline only from that file, and they keep the sentence that the offline baseline is a harness result
 
-**24 Dec 2026 free-tier amendment.** The key has no card and no billing. This pass did not arm the $0.50 cap and did not guess a USD rate. The cap is 330 chat requests. The cost string is `unpriced (Groq Free Tier)`. `llama-3.1-8b-instant` was not in the active model list. The smallest active Llama id was `meta-llama/llama-prompt-guard-2-22m`. That model returned HTTP 400 because tool calling is not supported. Measured file: `benchmarks/results/2026-12-24-groq-meta-llama-llama-prompt-guard-2-22m.json`. Headline: `0/1 known-vulnerable attacks CONFIRMED · 0/0 patched-target false alarms`.
+**24 Dec 2026 free-tier amendment.** The key has no card and no billing. This pass did not arm the $0.50 cap and did not guess a USD rate. The cap is 330 chat requests. The cost string is `unpriced (Groq Free Tier)`. Classifiers, guards, and audio models are skipped. `llama-3.1-8b-instant` was not active. A tool-calling smoke request returned HTTP 200 for `qwen/qwen3.8-27b`, and the suite used that model. The pass stopped on HTTP 429 after 196 requests. Measured file: `benchmarks/results/2026-12-24-groq-qwen-qwen3.8-27b.json`. Headline: `0/2 known-vulnerable attacks CONFIRMED · 0/0 patched-target false alarms · 60% repeat-run agreement`.
 
 **Verification:**
 - [ ] Tests pass: `python -m unittest tests.test_benchmarks -v`
