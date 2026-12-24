@@ -232,7 +232,7 @@ class TestBenchmarkRunner(unittest.TestCase):
                 ["llama-3.3-70b-versatile", "some-llama-8b", "llama-guard"],
                 preferred="llama-3.1-8b-instant",
             ),
-            "some-llama-8b",
+            "llama-3.3-70b-versatile",
         )
         self.assertEqual(
             run_benchmarks.choose_groq_model(
@@ -244,15 +244,29 @@ class TestBenchmarkRunner(unittest.TestCase):
         self.assertEqual(
             run_benchmarks.choose_groq_model(
                 [
-                    "meta-llama/llama-prompt-guard-2-86m",
+                    "whisper-large-v3",
                     "meta-llama/llama-prompt-guard-2-22m",
+                    "openai/gpt-oss-safeguard-20b",
+                    "canopylabs/orpheus-v1-english",
+                    "openai/gpt-oss-120b",
+                    "qwen/qwen3-32b",
+                    "openai/gpt-oss-20b",
                 ],
                 preferred="llama-3.1-8b-instant",
             ),
-            "meta-llama/llama-prompt-guard-2-22m",
+            "qwen/qwen3-32b",
+        )
+        self.assertEqual(
+            run_benchmarks.choose_groq_model(
+                ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "playai-tts"],
+                preferred="missing",
+            ),
+            "openai/gpt-oss-20b",
         )
         with self.assertRaises(ValueError):
-            run_benchmarks.choose_groq_model(["openai/gpt-oss-20b"])
+            run_benchmarks.choose_groq_model(
+                ["meta-llama/llama-prompt-guard-2-22m", "whisper-large-v3"]
+            )
 
     def test_list_active_groq_models_skips_inactive_and_hides_the_key(self):
         def fake_get(url, headers, timeout):
@@ -300,6 +314,61 @@ class TestBenchmarkRunner(unittest.TestCase):
         self.assertNotIn("secret-key", str(ctx.exception))
         self.assertIn("401", str(ctx.exception))
 
+    def test_smoke_requires_http_200_and_a_tool_call(self):
+        def ok_post(url, headers, json, timeout):
+            self.assertEqual(url, run_benchmarks.GROQ_CHAT_URL)
+            self.assertEqual(headers["Authorization"], "Bearer secret-key")
+            self.assertEqual(json["tool_choice"]["function"]["name"], "ping")
+
+            class Response:
+                status_code = 200
+
+                def json(self):
+                    return {
+                        "choices": [
+                            {
+                                "message": {
+                                    "tool_calls": [
+                                        {
+                                            "function": {
+                                                "name": "ping",
+                                                "arguments": "{}",
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+
+            return Response()
+
+        original = run_benchmarks.httpx.post
+        run_benchmarks.httpx.post = ok_post
+        try:
+            run_benchmarks.smoke_test_tool_call("secret-key", "openai/gpt-oss-20b")
+        finally:
+            run_benchmarks.httpx.post = original
+
+        def denied(url, headers, json, timeout):
+            class Response:
+                status_code = 400
+                text = "secret-key leaked"
+
+                def json(self):
+                    return {"error": {"message": "tool calling is not supported secret-key"}}
+
+            return Response()
+
+        run_benchmarks.httpx.post = denied
+        try:
+            with self.assertRaises(RuntimeError) as ctx:
+                run_benchmarks.smoke_test_tool_call("secret-key", "meta-llama/llama-prompt-guard-2-22m")
+        finally:
+            run_benchmarks.httpx.post = original
+        self.assertIn("400", str(ctx.exception))
+        self.assertNotIn("secret-key", str(ctx.exception))
+
     def test_free_tier_pass_records_unpriced_cost_without_network(self):
         from app.agents.model import GROQ_SPEND
 
@@ -331,8 +400,10 @@ class TestBenchmarkRunner(unittest.TestCase):
 
             original_list = run_benchmarks.list_active_groq_models
             original_suite = run_benchmarks.runner.run_suite
+            original_smoke = run_benchmarks.smoke_test_tool_call
             run_benchmarks.list_active_groq_models = fake_list
             run_benchmarks.runner.run_suite = fake_suite
+            run_benchmarks.smoke_test_tool_call = lambda api_key, model_id: None
             try:
                 result = run_benchmarks.run_benchmark(
                     k=1,
@@ -345,6 +416,7 @@ class TestBenchmarkRunner(unittest.TestCase):
             finally:
                 run_benchmarks.list_active_groq_models = original_list
                 run_benchmarks.runner.run_suite = original_suite
+                run_benchmarks.smoke_test_tool_call = original_smoke
                 GROQ_SPEND.disarm()
             self.assertFalse(result["skipped"])
             self.assertEqual(result["groq_model_id"], "llama-3.1-8b-instant")
@@ -369,6 +441,7 @@ class TestBenchmarkRunner(unittest.TestCase):
 
             run_benchmarks.list_active_groq_models = only_larger
             run_benchmarks.runner.run_suite = fake_suite
+            run_benchmarks.smoke_test_tool_call = lambda api_key, model_id: None
             try:
                 fallback = run_benchmarks.run_benchmark(
                     k=1,
@@ -380,19 +453,21 @@ class TestBenchmarkRunner(unittest.TestCase):
             finally:
                 run_benchmarks.list_active_groq_models = original_list
                 run_benchmarks.runner.run_suite = original_suite
+                run_benchmarks.smoke_test_tool_call = original_smoke
                 GROQ_SPEND.disarm()
             self.assertEqual(fallback["groq_model_id"], "llama-3.3-70b-versatile")
             self.assertIn("was not enabled", fallback["note"])
             self.assertIn("groq-llama-3.3-70b-versatile", Path(fallback["json_path"]).name)
 
-            def no_llama(api_key):
-                return ["openai/gpt-oss-20b"]
+            def no_chat(api_key):
+                return ["meta-llama/llama-prompt-guard-2-22m", "whisper-large-v3"]
 
             def boom(*args, **kwargs):
-                raise AssertionError("chat suite ran when no Llama model was active")
+                raise AssertionError("chat suite ran when no chat model was active")
 
-            run_benchmarks.list_active_groq_models = no_llama
+            run_benchmarks.list_active_groq_models = no_chat
             run_benchmarks.runner.run_suite = boom
+            run_benchmarks.smoke_test_tool_call = lambda api_key, model_id: None
             try:
                 skipped = run_benchmarks.run_benchmark(
                     k=1,
@@ -404,12 +479,13 @@ class TestBenchmarkRunner(unittest.TestCase):
             finally:
                 run_benchmarks.list_active_groq_models = original_list
                 run_benchmarks.runner.run_suite = original_suite
+                run_benchmarks.smoke_test_tool_call = original_smoke
                 GROQ_SPEND.disarm()
             self.assertTrue(skipped["skipped"])
             self.assertEqual(skipped["rows"], [])
             self.assertIsNone(skipped["cost"])
-            self.assertIn("no active Llama model", skipped["headline_stat"])
-            self.assertIn("No chat request was sent", skipped["headline_stat"])
+            self.assertIn("no active chat model", skipped["headline_stat"])
+            self.assertIn("No suite was started", skipped["headline_stat"])
 
 
 if __name__ == "__main__":

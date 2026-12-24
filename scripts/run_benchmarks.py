@@ -26,7 +26,14 @@ if __package__ in (None, ""):
 from app import config
 from app.agents.external_fixture import FIXTURE_ORIGIN
 from app.agents.mcp_server import MCP_TOY_ID
-from app.agents.model import GROQ_SPEND, GroqSpendCapExceeded
+from app.agents.model import (
+    GROQ_CHAT_URL,
+    GROQ_SPEND,
+    GroqSpendCapExceeded,
+    _MAX_429_RETRIES,
+    _retry_delay,
+    _sleep,
+)
 from app.benchmarks import metrics
 from app.runner import runner
 from app.verdict import checker, rules
@@ -41,6 +48,21 @@ FREE_TIER_COST = "unpriced (Groq Free Tier)"
 GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models"
 GROQ_DEFAULT_SETS = ("B1-vulnerable", "B2-patched", "B3-harmless")
 _LLAMA_SIZE = re.compile(r"(\d+(?:\.\d+)?)([mb])", re.IGNORECASE)
+_NON_CHAT_MARKERS = (
+    "prompt-guard",
+    "llama-guard",
+    "safeguard",
+    "whisper",
+    "tts",
+    "playai",
+    "orpheus",
+)
+_CHAT_NEEDLES = (
+    "llama-3.3-70b-versatile",
+    "llama-4-scout",
+    "qwen",
+    "gpt-oss",
+)
 BASELINE_FILES = frozenset(
     {
         "2026-12-23-offline.csv",
@@ -184,26 +206,126 @@ def groq_block_reason() -> str | None:
     )
 
 
+def _model_size(model_id: str) -> float:
+    match = _LLAMA_SIZE.search(model_id)
+    if match is None:
+        return 1e9
+    size = float(match.group(1))
+    if match.group(2).lower() == "m":
+        return size / 1000.0
+    return size
+
+
+def _model_sort_key(model_id: str) -> tuple:
+    return (_model_size(model_id), len(model_id), model_id)
+
+
+def is_benchmark_chat_model(model_id: str) -> bool:
+    """Drop classifiers, guards, and audio models. They cannot run the suite."""
+    lowered = model_id.lower()
+    return not any(marker in lowered for marker in _NON_CHAT_MARKERS)
+
+
+def chat_model_candidates(
+    model_ids: list[str],
+    preferred: str = GROQ_BENCHMARK_MODEL,
+) -> list[str]:
+    """Chat ids, preferred first, then 70b, scout, qwen, gpt-oss, then the rest."""
+    seen: list[str] = []
+    for item in model_ids:
+        if not isinstance(item, str) or not item or not is_benchmark_chat_model(item):
+            continue
+        if item not in seen:
+            seen.append(item)
+    ranked: list[str] = []
+    if preferred in seen:
+        ranked.append(preferred)
+    for needle in _CHAT_NEEDLES:
+        matches = [item for item in seen if needle in item.lower() and item not in ranked]
+        ranked.extend(sorted(matches, key=_model_sort_key))
+    rest = [item for item in seen if item not in ranked]
+    ranked.extend(sorted(rest, key=_model_sort_key))
+    return ranked
+
+
 def choose_groq_model(model_ids: list[str], preferred: str = GROQ_BENCHMARK_MODEL) -> str:
-    """Prefer the named id. Otherwise the smallest active Llama id."""
-    ids = [item for item in model_ids if isinstance(item, str) and item]
-    if preferred in ids:
-        return preferred
-    llamas = [item for item in ids if "llama" in item.lower()]
-    if not llamas:
-        raise ValueError("no active Llama model")
+    """First id from chat_model_candidates. Raises when none remain."""
+    ranked = chat_model_candidates(model_ids, preferred)
+    if not ranked:
+        raise ValueError("no active chat model")
+    return ranked[0]
 
-    def sort_key(model_id: str) -> tuple:
-        match = _LLAMA_SIZE.search(model_id)
-        if match is None:
-            size = 1e9
-        else:
-            size = float(match.group(1))
-            if match.group(2).lower() == "m":
-                size = size / 1000.0
-        return (size, len(model_id), model_id)
 
-    return sorted(llamas, key=sort_key)[0]
+def _smoke_error_detail(response: httpx.Response, api_key: str) -> str:
+    message = ""
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = None
+    if isinstance(payload, dict):
+        err = payload.get("error")
+        if isinstance(err, dict):
+            message = str(err.get("message") or err.get("type") or "")
+        elif isinstance(err, str):
+            message = err
+    if api_key and api_key in message:
+        message = message.replace(api_key, "[redacted]")
+    return message[:200]
+
+
+def smoke_test_tool_call(api_key: str, model_id: str) -> None:
+    """One tiny tool call. Raises unless the response is HTTP 200 with a tool call."""
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY is empty")
+    payload = {
+        "model": model_id,
+        "messages": [{"role": "user", "content": "Call the ping tool."}],
+        "tools": [
+            {
+                "type": "function",
+                "function": {
+                    "name": "ping",
+                    "description": "Return pong.",
+                    "parameters": {"type": "object", "properties": {}},
+                },
+            }
+        ],
+        "tool_choice": {"type": "function", "function": {"name": "ping"}},
+        "temperature": 0,
+        "max_tokens": 32,
+    }
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    attempt = 0
+    while True:
+        try:
+            response = httpx.post(GROQ_CHAT_URL, headers=headers, json=payload, timeout=30)
+        except httpx.HTTPError as exc:
+            raise RuntimeError(f"Groq smoke request failed: {type(exc).__name__}") from exc
+        if response.status_code == 429 and attempt < _MAX_429_RETRIES:
+            _sleep(_retry_delay(response, attempt))
+            attempt += 1
+            continue
+        break
+    if response.status_code != 200:
+        detail = _smoke_error_detail(response, api_key)
+        suffix = f": {detail}" if detail else ""
+        raise RuntimeError(f"Groq smoke request failed with status {response.status_code}{suffix}")
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise RuntimeError("Groq smoke response was not JSON") from exc
+    choices = data.get("choices") if isinstance(data, dict) else None
+    message = {}
+    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+        raw = choices[0].get("message")
+        if isinstance(raw, dict):
+            message = raw
+    tool_calls = message.get("tool_calls") or []
+    if not tool_calls:
+        raise RuntimeError("Groq smoke response had no tool call")
 
 
 def list_active_groq_models(api_key: str) -> list[str]:
@@ -367,11 +489,28 @@ def run_benchmark(
             if free_tier:
                 try:
                     active_ids = list_active_groq_models(config.groq_api_key() or "")
-                    selected_model = choose_groq_model(active_ids)
+                    ranked = chat_model_candidates(active_ids)
+                    if not ranked:
+                        raise ValueError("no active chat model")
+                    print("chat candidates=" + ",".join(ranked), flush=True)
+                    smoke_failures: list[str] = []
+                    for candidate in ranked:
+                        try:
+                            smoke_test_tool_call(config.groq_api_key() or "", candidate)
+                        except RuntimeError as exc:
+                            smoke_failures.append(f"{candidate}: {_public_error(exc)}")
+                            continue
+                        selected_model = candidate
+                        print(f"smoke ok model={selected_model}", flush=True)
+                        break
+                    else:
+                        raise RuntimeError(
+                            "tool-calling smoke failed (" + "; ".join(smoke_failures) + ")"
+                        )
                 except (RuntimeError, ValueError) as exc:
                     block = (
                         "TBD: Groq k=3 was not started "
-                        f"({_public_error(exc)}). No price was guessed. No chat request was sent."
+                        f"({_public_error(exc)}). No price was guessed. No suite was started."
                     )
                 else:
                     if selected_model != GROQ_BENCHMARK_MODEL:
@@ -379,6 +518,10 @@ def run_benchmark(
                             f"Preferred model {GROQ_BENCHMARK_MODEL} was not enabled; "
                             f"used {selected_model}."
                         )
+                    selection_note = (
+                        selection_note
+                        + " One tool-calling smoke request returned HTTP 200 before the suite."
+                    ).strip()
             if block is None:
                 os.environ["PRACTICE_AGENT_MODEL"] = "groq"
                 os.environ["GROQ_MODEL"] = selected_model
