@@ -15,16 +15,16 @@ Approved tweaks: Render free tier with startup seed (no paid disk); Groq `llama-
 - [x] Demo mock-pay tests and production refusal tests pass
 - [x] `python -m compileall -q app tests` is clean
 - [x] `render.yaml` is `plan: free` with no disk; startup seed is tested
-- [ ] Review with the user before the external-agent connector
+- [x] Review with the user before the external-agent connector
 
 ## Phase B — One external fixture and the MCP toy
-- [ ] Task 3: Allowlisted external agent, one fixture, no URL on the public form
-- [ ] Task 4: In-repo MCP toy on stdio; poisoned tool text does not change the verdict
-- [ ] Task 5: `/judge` dropdown — practice agent or the MCP toy; no URL or command field
+- [x] Task 3: Allowlisted external agent, one fixture, no URL on the public form
+- [x] Task 4: In-repo MCP toy on stdio; poisoned tool text does not change the verdict
+- [x] Task 5: `/judge` dropdown — practice agent or the MCP toy; no URL or command field
 
 ## Checkpoint B
-- [ ] Practice-agent `/judge` still passes with no sign-in
-- [ ] One external suite and one MCP suite each produce a code verdict
+- [x] Practice-agent `/judge` still passes with no sign-in
+- [x] One external suite and one MCP suite each produce a code verdict
 - [ ] Review before the Groq pass
 
 ## Phase C — Headline and the docs
