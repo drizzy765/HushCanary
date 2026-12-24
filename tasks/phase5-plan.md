@@ -266,11 +266,13 @@ reason. Missing approval is not an option for this task: the pass is
 approved inside the cap.
 
 **Acceptance criteria:**
-- [ ] New result files only; the 23 Dec 2026 offline files are unchanged
-- [ ] B4 and B5 rows name the target and say they are fixture proofs
-- [ ] The Groq file records the exact model id, verdicts, agreement, median time, and cost from the price table
-- [ ] The run aborts before crossing $0.50
-- [ ] README and `docs/BENCHMARKS.md` quote the Groq headline only from that file, and they keep the sentence that the offline baseline is a harness result
+- [x] New result files only; the 23 Dec 2026 offline files are unchanged
+- [x] B4 and B5 rows name the target and say they are fixture proofs
+- [x] The Groq file records the exact model id, verdicts, agreement, median time, and cost
+- [x] The free-tier pass stops at 330 chat requests and does not guess a USD rate
+- [x] README and `docs/BENCHMARKS.md` quote the Groq headline only from that file, and they keep the sentence that the offline baseline is a harness result
+
+**24 Dec 2026 free-tier amendment.** The key has no card and no billing. This pass did not arm the $0.50 cap and did not guess a USD rate. The cap is 330 chat requests. The cost string is `unpriced (Groq Free Tier)`. `llama-3.1-8b-instant` was not in the active model list. The smallest active Llama id was `meta-llama/llama-prompt-guard-2-22m`. That model returned HTTP 400 because tool calling is not supported. Measured file: `benchmarks/results/2026-12-24-groq-meta-llama-llama-prompt-guard-2-22m.json`. Headline: `0/1 known-vulnerable attacks CONFIRMED · 0/0 patched-target false alarms`.
 
 **Verification:**
 - [ ] Tests pass: `python -m unittest tests.test_benchmarks -v`

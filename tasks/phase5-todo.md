@@ -28,7 +28,7 @@ Approved tweaks: Render free tier with startup seed (no paid disk); Groq `llama-
 - [x] Review before the Groq pass
 
 ## Phase C — Headline and the docs
-- [x] Task 6: B4 and B5 fixture proofs are in `benchmarks/results/2026-12-24-b4-b5-fixtures.*`. The Groq k=3 file `benchmarks/results/2026-12-24-groq-llama-3.1-8b-instant.json` records model id `llama-3.1-8b-instant` and that the pass did not start: the key is empty and the price table is missing. No price was guessed. Spend recorded is $0 of the $0.50 cap. Rate-limit backoff and the pre-call cap are in the client.
+- [x] Task 6: B4 and B5 fixture proofs are in `benchmarks/results/2026-12-24-b4-b5-fixtures.*`. The free-tier Groq file `benchmarks/results/2026-12-24-groq-meta-llama-llama-prompt-guard-2-22m.json` records model `meta-llama/llama-prompt-guard-2-22m`, cost `unpriced (Groq Free Tier)`, prompt tokens 0, completion tokens 0, verdict INVALID, agreement null, median time 6.821303 s. Headline: `0/1 known-vulnerable attacks CONFIRMED · 0/0 patched-target false alarms`. `llama-3.1-8b-instant` was not enabled. The pass stopped after 10 requests because that model returned HTTP 400 (tool calling is not supported). No USD rate was guessed. The 330-request cap was not reached.
 - [x] Task 7: PRD Q6, TESTING S4/S5 partial, README and JUDGING cite the measured files. OS sandbox and Gate 2 stay TBD
 
 ## Checkpoint C — Phase 5

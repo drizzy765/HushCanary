@@ -18,7 +18,7 @@ HushCanary runs an attack, decides by code, pays privately, and leaves a public-
 | Audit | `app/audit/` | append-only, hash-chained log of state changes and decisions | built: SQLite hash chain + verify + export |
 | Web | `app/web/` | UI + JSON API + public `/judge` flow | built local flow, receipts, retest results, judge page |
 | App | `app/main.py`, `app/config.py` | FastAPI app, env var names | local end-to-end app. `/health` reports `phase1` unless `APP_ENV=demo`, which reports `demo` |
-| Benchmarks | `app/benchmarks/`, `benchmarks/` | metrics, scenario sets, runner script, results | harness built; 23 Dec 2026 offline file is the harness baseline; 24 Dec B4/B5 fixture proofs measured; Groq k=3 file records TBD because the key and the price table are missing |
+| Benchmarks | `app/benchmarks/`, `benchmarks/` | metrics, scenario sets, runner script, results | harness built; 23 Dec 2026 offline file is the harness baseline; 24 Dec B4/B5 fixture proofs measured; Groq free-tier file `2026-12-24-groq-meta-llama-llama-prompt-guard-2-22m.json` headline is `0/1 known-vulnerable attacks CONFIRMED · 0/0 patched-target false alarms`. Model `meta-llama/llama-prompt-guard-2-22m`, cost unpriced (Groq Free Tier), 0 prompt tokens, 0 completion tokens, verdict INVALID, agreement null, median 6.821303 s |
 | Tests | `tests/` | automated suite | 213 tests across accounts, runner, verdict, payouts, retest, judge, benchmarks, web; security/friend tests partially TBD |
 
 ## 2. Data flow

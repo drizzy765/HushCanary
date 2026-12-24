@@ -1,6 +1,6 @@
 # Benchmarks — what we measure and how
 
-Status: **method written 22 Dec 2026; harness baseline measured 23 Dec 2026; B4/B5 fixture proofs measured 24 Dec 2026.** The 23 Dec numbers are the offline deterministic practice agent. They prove the harness. The 24 Dec Groq file records that the `llama-3.1-8b-instant` pass did not start. Files: `benchmarks/README.md`, `benchmarks/scenarios/`, `benchmarks/results/`.
+Status: **method written 22 Dec 2026; harness baseline measured 23 Dec 2026; B4/B5 fixture proofs and one Groq free-tier pass measured 24 Dec 2026.** The 23 Dec numbers are the offline deterministic practice agent. They prove the harness. The free-tier Groq file is `benchmarks/results/2026-12-24-groq-meta-llama-llama-prompt-guard-2-22m.json`. Files: `benchmarks/README.md`, `benchmarks/scenarios/`, `benchmarks/results/`.
 
 ## 1. Why
 
@@ -76,21 +76,35 @@ Generated `2026-12-24T13:23:55Z`. Rules: `rules.py:11f1b0b8b9fd`. These rows are
 
 Every row's notes say `fixture proof` and name the target. Cost is unpriced. That is not a Groq cost. Wall time in the file mixes the in-process fixture with the stdio toy (median 0.923569 s across the six suites).
 
-### Groq k=3 — not started, 24 Dec 2026
+### Groq k=3 — free tier, stopped on HTTP 400, 24 Dec 2026
 
-Model id in the file: `llama-3.1-8b-instant`.
+`llama-3.1-8b-instant` was not in the active model list for this key. The pass used the smallest active Llama id.
 
-Files: `benchmarks/results/2026-12-24-groq-llama-3.1-8b-instant.csv`, `benchmarks/results/2026-12-24-groq-llama-3.1-8b-instant.json`
+Model id in the file: `meta-llama/llama-prompt-guard-2-22m`.
 
-Price source recorded in that JSON: `https://console.groq.com/docs/models checked 2026-12-24: llama-3.1-8b-instant is listed as Contact Sales, so no numeric price was entered`
+Files: `benchmarks/results/2026-12-24-groq-meta-llama-llama-prompt-guard-2-22m.csv`, `benchmarks/results/2026-12-24-groq-meta-llama-llama-prompt-guard-2-22m.json`
 
-**Headline stat:** `TBD: Groq k=3 on llama-3.1-8b-instant was not started (GROQ_API_KEY is empty; GROQ_INPUT_USD_PER_MTOK or GROQ_OUTPUT_USD_PER_MTOK is missing or not a non-negative number). No price was guessed. Spend recorded is $0 of the $0.50 cap.`
+An earlier skip file, `benchmarks/results/2026-12-24-groq-llama-3.1-8b-instant.json`, records that the pass had not started at 13:23 UTC because the key was empty. The free-tier file supersedes it.
 
-Verdicts, agreement, median time, and cost are null. Calls: 0. Cap: $0.50. Spent: $0. The 23 Dec offline files were not modified.
+Price source recorded in the free-tier JSON: `Groq Free Tier (no card). No USD rate was guessed. https://console.groq.com/docs/models checked 2026-12-24: llama-3.1-8b-instant is listed as Contact Sales.`
+
+**Headline stat:** `0/1 known-vulnerable attacks CONFIRMED · 0/0 patched-target false alarms`
+
+| Field | Value |
+|---|---|
+| Cost | unpriced (Groq Free Tier) |
+| Verdicts | INVALID |
+| Agreement | null (one suite, then the pass stopped) |
+| Median time | 6.821303 s |
+| Prompt tokens | 0 |
+| Completion tokens | 0 |
+| Chat requests | 10 of the 330 cap |
+
+The model returned HTTP 400: tool calling is not supported. The only other active Llama id was `meta-llama/llama-prompt-guard-2-86m`. No USD rate was guessed. The 23 Dec offline files were not modified.
 
 ## 6. Caveats attached to this baseline
 
-- The offline target is deterministic and scripted, so this baseline proves the harness and benchmark sets behave as labelled; it is **not** evidence about how often a stochastic LLM target is confirmed. The 24 Dec Groq file does not supply that rate. An OS sandbox and friend tests remain TBD.
+- The offline target is deterministic and scripted, so this baseline proves the harness and benchmark sets behave as labelled; it is **not** evidence about how often a stochastic LLM target is confirmed. The 24 Dec free-tier Groq file does not supply that rate: its one suite is INVALID because the model rejected tool calls. An OS sandbox and friend tests remain TBD.
 - Small n: 4 vulnerable and 4 patched scenarios; the rule is 5 + 5 runs.
 - Sets are hand-written by the builder; they are not a representative sample of real attacks.
 - The attack-hit spread mixes vulnerable, patched and harmless suites (hence 0–5); read it as a harness sanity check.
