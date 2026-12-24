@@ -236,6 +236,38 @@ class TestModelSelection(unittest.TestCase):
             finally:
                 model_mod.GROQ_SPEND.disarm()
 
+    def test_request_cap_stops_before_the_third_call(self):
+        calls = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+                    "usage": {"prompt_tokens": 4, "completion_tokens": 1},
+                    "model": "llama-3.1-8b-instant",
+                },
+            )
+
+        model_mod.GROQ_SPEND.arm_requests(2)
+        try:
+            client = httpx.Client(transport=httpx.MockTransport(handler))
+            groq = model_mod.GroqModel("k", "llama-3.1-8b-instant", client=client)
+            groq.complete([], [])
+            groq.complete([], [])
+            with self.assertRaises(model_mod.GroqSpendCapExceeded):
+                groq.complete([], [])
+            self.assertEqual(calls["n"], 2)
+            self.assertEqual(model_mod.GROQ_SPEND.requests_sent, 2)
+            self.assertEqual(model_mod.GROQ_SPEND.calls, 2)
+            self.assertEqual(model_mod.GROQ_SPEND.input_tokens, 8)
+            self.assertEqual(model_mod.GROQ_SPEND.output_tokens, 2)
+        finally:
+            model_mod.GROQ_SPEND.disarm()
+            self.assertIsNone(model_mod.GROQ_SPEND.max_requests)
+            self.assertFalse(model_mod.GROQ_SPEND.aborted)
+
     def test_429_uses_retry_after_then_succeeds(self):
         calls = {"n": 0}
 

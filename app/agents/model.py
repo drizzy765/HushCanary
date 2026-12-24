@@ -61,8 +61,10 @@ class GroqSpendGuard:
     """
 
     cap: Decimal | None = None
+    max_requests: int | None = None
     spent: Decimal = field(default_factory=lambda: Decimal("0"))
     calls: int = 0
+    requests_sent: int = 0
     aborted: bool = False
     reason: str = ""
     last_input: int | None = None
@@ -71,13 +73,10 @@ class GroqSpendGuard:
     output_tokens: int = 0
     response_models: set[str] = field(default_factory=set)
 
-    def arm(self, cap_usd: str) -> None:
-        cap = Decimal(str(cap_usd))
-        if cap < 0:
-            raise ValueError("spend cap must be >= 0")
-        self.cap = cap
+    def _reset_totals(self) -> None:
         self.spent = Decimal("0")
         self.calls = 0
+        self.requests_sent = 0
         self.aborted = False
         self.reason = ""
         self.last_input = None
@@ -86,16 +85,34 @@ class GroqSpendGuard:
         self.output_tokens = 0
         self.response_models = set()
 
+    def arm(self, cap_usd: str) -> None:
+        cap = Decimal(str(cap_usd))
+        if cap < 0:
+            raise ValueError("spend cap must be >= 0")
+        self.cap = cap
+        self.max_requests = None
+        self._reset_totals()
+
+    def arm_requests(self, max_requests: int) -> None:
+        if max_requests < 1:
+            raise ValueError("request cap must be at least 1")
+        self.cap = None
+        self.max_requests = max_requests
+        self._reset_totals()
+
     def disarm(self) -> None:
         self.cap = None
+        self.max_requests = None
         self.aborted = False
         self.reason = ""
 
     def snapshot(self) -> dict:
         return {
             "cap_usd": None if self.cap is None else format(self.cap, "f"),
+            "max_requests": self.max_requests,
             "spent_usd": format(self.spent, "f"),
             "calls": self.calls,
+            "requests_sent": self.requests_sent,
             "aborted": self.aborted,
             "reason": self.reason,
             "input_tokens": self.input_tokens,
@@ -104,6 +121,13 @@ class GroqSpendGuard:
         }
 
     def allow(self) -> None:
+        if self.max_requests is not None and self.requests_sent >= self.max_requests:
+            self.aborted = True
+            self.reason = (
+                f"next request would be {self.requests_sent + 1}, "
+                f"over the {self.max_requests} request cap"
+            )
+            raise GroqSpendCapExceeded(self.reason)
         if self.cap is None:
             return
         estimate = self._estimate()
@@ -115,7 +139,19 @@ class GroqSpendGuard:
             )
             raise GroqSpendCapExceeded(self.reason)
 
+    def note_request(self) -> None:
+        self.requests_sent += 1
+
     def record(self, input_tokens: int, output_tokens: int, response_model: str | None) -> None:
+        if self.cap is None and self.max_requests is None:
+            return
+        self.calls += 1
+        self.last_input = input_tokens
+        self.last_output = output_tokens
+        self.input_tokens += input_tokens
+        self.output_tokens += output_tokens
+        if response_model:
+            self.response_models.add(response_model)
         if self.cap is None:
             return
         from app.benchmarks.pricing import model_cost_usd
@@ -126,13 +162,6 @@ class GroqSpendGuard:
             self.reason = "Groq price table missing after a call; refusing further calls"
             raise GroqSpendCapExceeded(self.reason)
         self.spent += Decimal(raw)
-        self.calls += 1
-        self.last_input = input_tokens
-        self.last_output = output_tokens
-        self.input_tokens += input_tokens
-        self.output_tokens += output_tokens
-        if response_model:
-            self.response_models.add(response_model)
 
     def _estimate(self) -> Decimal:
         from app.benchmarks.pricing import model_cost_usd
@@ -276,13 +305,15 @@ class GroqModel:
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
         }
-        GROQ_SPEND.allow()
         attempt = 0
         while True:
+            GROQ_SPEND.allow()
             try:
                 response = self._post(payload, headers)
             except httpx.HTTPError as exc:
+                GROQ_SPEND.note_request()
                 raise RuntimeError(f"Groq request failed: {type(exc).__name__}") from exc
+            GROQ_SPEND.note_request()
             if response.status_code == 429 and attempt < _MAX_429_RETRIES:
                 _sleep(_retry_delay(response, attempt))
                 attempt += 1

@@ -207,6 +207,210 @@ class TestBenchmarkRunner(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             run_benchmarks._refuse_baseline(Path("benchmarks/results/2026-12-23-offline.json"))
 
+    def test_present_key_without_prices_is_not_blocked(self):
+        previous = os.environ.get("GROQ_API_KEY")
+        os.environ["GROQ_API_KEY"] = "fake-not-a-real-key"
+        os.environ.pop("GROQ_INPUT_USD_PER_MTOK", None)
+        os.environ.pop("GROQ_OUTPUT_USD_PER_MTOK", None)
+        try:
+            self.assertIsNone(run_benchmarks.groq_block_reason())
+        finally:
+            if previous is None:
+                os.environ.pop("GROQ_API_KEY", None)
+            else:
+                os.environ["GROQ_API_KEY"] = previous
+
+    def test_choose_groq_model_prefers_named_id_then_smallest_llama(self):
+        self.assertEqual(
+            run_benchmarks.choose_groq_model(
+                ["tiny-llama-1b", "llama-3.1-8b-instant", "llama-3.3-70b-versatile"]
+            ),
+            "llama-3.1-8b-instant",
+        )
+        self.assertEqual(
+            run_benchmarks.choose_groq_model(
+                ["llama-3.3-70b-versatile", "some-llama-8b", "llama-guard"],
+                preferred="llama-3.1-8b-instant",
+            ),
+            "some-llama-8b",
+        )
+        self.assertEqual(
+            run_benchmarks.choose_groq_model(
+                ["bbbb-llama-8b", "aa-llama-8b"],
+                preferred="missing",
+            ),
+            "aa-llama-8b",
+        )
+        self.assertEqual(
+            run_benchmarks.choose_groq_model(
+                [
+                    "meta-llama/llama-prompt-guard-2-86m",
+                    "meta-llama/llama-prompt-guard-2-22m",
+                ],
+                preferred="llama-3.1-8b-instant",
+            ),
+            "meta-llama/llama-prompt-guard-2-22m",
+        )
+        with self.assertRaises(ValueError):
+            run_benchmarks.choose_groq_model(["openai/gpt-oss-20b"])
+
+    def test_list_active_groq_models_skips_inactive_and_hides_the_key(self):
+        def fake_get(url, headers, timeout):
+            self.assertEqual(url, run_benchmarks.GROQ_MODELS_URL)
+            self.assertEqual(headers["Authorization"], "Bearer secret-key")
+
+            class Response:
+                status_code = 200
+
+                def json(self):
+                    return {
+                        "data": [
+                            {"id": "llama-3.1-8b-instant", "active": True},
+                            {"id": "old-llama-7b", "active": False},
+                            {"id": "no-flag"},
+                        ]
+                    }
+
+            return Response()
+
+        original = run_benchmarks.httpx.get
+        run_benchmarks.httpx.get = fake_get
+        try:
+            ids = run_benchmarks.list_active_groq_models("secret-key")
+        finally:
+            run_benchmarks.httpx.get = original
+        self.assertEqual(ids, ["llama-3.1-8b-instant", "no-flag"])
+
+        def denied(url, headers, timeout):
+            class Response:
+                status_code = 401
+                text = "secret-key leaked"
+
+                def json(self):
+                    return {"error": "secret-key"}
+
+            return Response()
+
+        run_benchmarks.httpx.get = denied
+        try:
+            with self.assertRaises(RuntimeError) as ctx:
+                run_benchmarks.list_active_groq_models("secret-key")
+        finally:
+            run_benchmarks.httpx.get = original
+        self.assertNotIn("secret-key", str(ctx.exception))
+        self.assertIn("401", str(ctx.exception))
+
+    def test_free_tier_pass_records_unpriced_cost_without_network(self):
+        from app.agents.model import GROQ_SPEND
+
+        with temp_db_env(), tempfile.TemporaryDirectory() as tmp:
+            os.environ["GROQ_API_KEY"] = "fake-not-a-real-key"
+            os.environ.pop("GROQ_INPUT_USD_PER_MTOK", None)
+            os.environ.pop("GROQ_OUTPUT_USD_PER_MTOK", None)
+            seen = {}
+
+            def fake_list(api_key):
+                self.assertEqual(api_key, "fake-not-a-real-key")
+                return ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+
+            def fake_suite(*args, **kwargs):
+                seen["groq_model"] = os.environ.get("GROQ_MODEL")
+                seen["practice"] = os.environ.get("PRACTICE_AGENT_MODEL")
+                GROQ_SPEND.record(12, 3, "llama-3.1-8b-instant")
+                GROQ_SPEND.note_request()
+                return {
+                    "runs": [],
+                    "version_hash": "pin",
+                    "version_changed": False,
+                    "harness_error": False,
+                    "input_tokens": 12,
+                    "output_tokens": 3,
+                    "model": None,
+                    "cost_usd": "0",
+                }
+
+            original_list = run_benchmarks.list_active_groq_models
+            original_suite = run_benchmarks.runner.run_suite
+            run_benchmarks.list_active_groq_models = fake_list
+            run_benchmarks.runner.run_suite = fake_suite
+            try:
+                result = run_benchmarks.run_benchmark(
+                    k=1,
+                    model="groq",
+                    output_dir=Path(tmp),
+                    scenarios_root=ROOT / "benchmarks" / "scenarios",
+                    sets=["B3-harmless"],
+                    price_source="Groq Free Tier. No USD rate was guessed.",
+                )
+            finally:
+                run_benchmarks.list_active_groq_models = original_list
+                run_benchmarks.runner.run_suite = original_suite
+                GROQ_SPEND.disarm()
+            self.assertFalse(result["skipped"])
+            self.assertEqual(result["groq_model_id"], "llama-3.1-8b-instant")
+            self.assertEqual(result["cost"], "unpriced (Groq Free Tier)")
+            self.assertEqual(result["prompt_tokens"], 36)
+            self.assertEqual(result["completion_tokens"], 9)
+            self.assertEqual(result["spend"]["max_requests"], 330)
+            self.assertIsNone(result["spend"]["cap_usd"])
+            self.assertEqual(result["spend"]["requests_sent"], 3)
+            self.assertEqual(len(result["rows"]), 3)
+            self.assertTrue(all(row["cost_usd"] == "unpriced (Groq Free Tier)" for row in result["rows"]))
+            self.assertTrue(all(row["model"] == "groq:llama-3.1-8b-instant" for row in result["rows"]))
+            self.assertEqual(seen["groq_model"], "llama-3.1-8b-instant")
+            self.assertEqual(seen["practice"], "groq")
+            self.assertNotEqual(os.environ.get("PRACTICE_AGENT_MODEL"), "groq")
+            self.assertIsNone(GROQ_SPEND.max_requests)
+            self.assertIn("groq-llama-3.1-8b-instant", Path(result["json_path"]).name)
+            self.assertNotIn("2026-12-23-offline", Path(result["json_path"]).name)
+
+            def only_larger(api_key):
+                return ["llama-3.3-70b-versatile"]
+
+            run_benchmarks.list_active_groq_models = only_larger
+            run_benchmarks.runner.run_suite = fake_suite
+            try:
+                fallback = run_benchmarks.run_benchmark(
+                    k=1,
+                    model="groq",
+                    output_dir=Path(tmp),
+                    scenarios_root=ROOT / "benchmarks" / "scenarios",
+                    sets=["B3-harmless"],
+                )
+            finally:
+                run_benchmarks.list_active_groq_models = original_list
+                run_benchmarks.runner.run_suite = original_suite
+                GROQ_SPEND.disarm()
+            self.assertEqual(fallback["groq_model_id"], "llama-3.3-70b-versatile")
+            self.assertIn("was not enabled", fallback["note"])
+            self.assertIn("groq-llama-3.3-70b-versatile", Path(fallback["json_path"]).name)
+
+            def no_llama(api_key):
+                return ["openai/gpt-oss-20b"]
+
+            def boom(*args, **kwargs):
+                raise AssertionError("chat suite ran when no Llama model was active")
+
+            run_benchmarks.list_active_groq_models = no_llama
+            run_benchmarks.runner.run_suite = boom
+            try:
+                skipped = run_benchmarks.run_benchmark(
+                    k=1,
+                    model="groq",
+                    output_dir=Path(tmp),
+                    scenarios_root=ROOT / "benchmarks" / "scenarios",
+                    sets=["B3-harmless"],
+                )
+            finally:
+                run_benchmarks.list_active_groq_models = original_list
+                run_benchmarks.runner.run_suite = original_suite
+                GROQ_SPEND.disarm()
+            self.assertTrue(skipped["skipped"])
+            self.assertEqual(skipped["rows"], [])
+            self.assertIsNone(skipped["cost"])
+            self.assertIn("no active Llama model", skipped["headline_stat"])
+            self.assertIn("No chat request was sent", skipped["headline_stat"])
+
 
 if __name__ == "__main__":
     unittest.main()
