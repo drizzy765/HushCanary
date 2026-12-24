@@ -7,6 +7,7 @@
 - `external_agent.py` — HTTPS client for one owner-registered origin. The
   in-repo fixture (`external_fixture.py`, also `tests/fixtures/`) never opens
   a socket. The demo host rejects this registration.
-- `mcp_server.py` — connector for an **owner-registered MCP server**. STUB — not built.
+- `mcp_server.py` + `mcp_toy.py` — in-repo MCP toy on stdio. Tool text is
+  data. The child environment has no app secrets and no owner command.
 
 No real credentials, no real money, and no external network calls in tests/offline mode.

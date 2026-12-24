@@ -89,17 +89,11 @@ class TestRuleFrozen(unittest.TestCase):
 
 class TestStubsStayStubs(unittest.TestCase):
     def test_every_remaining_feature_module_is_a_stub(self):
-        from app.agents import mcp_server
         from app.payouts import near
 
-        # The external-agent connector is built. MCP and NEAR payout stay stubs.
-        calls = [
-            lambda: mcp_server.connect("srv"),
-            lambda: near.pay({"result": "CONFIRMED"}, finder_account="finder.near"),
-        ]
-        for call in calls:
-            with self.assertRaises(NotImplementedError):
-                call()
+        # External-agent and MCP toy connectors are built. NEAR payout stays a stub.
+        with self.assertRaises(NotImplementedError):
+            near.pay({"result": "CONFIRMED"}, finder_account="finder.near")
 
     def test_payout_rails(self):
         from app.payouts import mock, near

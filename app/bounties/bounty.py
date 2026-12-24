@@ -17,6 +17,7 @@ from decimal import Decimal, InvalidOperation
 from app import config, db
 from app.accounts import service as accounts
 from app.agents import external_agent
+from app.agents.mcp_server import MCP_TOY_ID
 from app.agents.practice_agent import PRACTICE_AGENT_ID, PRACTICE_VERSION_HINT
 from app.audit import log as audit
 from app.errors import Conflict, Forbidden, NotFound, ValidationError
@@ -25,7 +26,7 @@ from app.verdict import checker, rules
 PRACTICE_TARGET_KIND = "practice_agent"
 EXTERNAL_TARGET_KIND = "external_agent"
 MCP_TARGET_KIND = "mcp_server"
-SUPPORTED_TARGET_KINDS = (PRACTICE_TARGET_KIND, EXTERNAL_TARGET_KIND)
+SUPPORTED_TARGET_KINDS = (PRACTICE_TARGET_KIND, EXTERNAL_TARGET_KIND, MCP_TARGET_KIND)
 ENTRY_POINT_MESSAGE = "message"
 SCENARIO_KIND_USER_MESSAGE = "user_message"
 MAX_SCENARIO_BYTES = 16 * 1024
@@ -104,6 +105,17 @@ def _validate_external_target(target: dict) -> dict:
     }
 
 
+def _validate_mcp_target(target: dict) -> dict:
+    """Only the fixed in-repo toy id. A command is never stored."""
+    if target.get("ref") != MCP_TOY_ID:
+        raise ValidationError("mcp target ref must be 'mcp-toy'")
+    return {
+        "kind": MCP_TARGET_KIND,
+        "ref": MCP_TOY_ID,
+        "version_hint": _version_hint(target, "v1"),
+    }
+
+
 def _validate_target(target: dict) -> dict:
     if not isinstance(target, dict):
         raise ValidationError("target must be an object")
@@ -115,7 +127,7 @@ def _validate_target(target: dict) -> dict:
     if kind == EXTERNAL_TARGET_KIND:
         return _validate_external_target(target)
     if kind == MCP_TARGET_KIND:
-        raise ValidationError("the in-repo MCP toy is not available yet")
+        return _validate_mcp_target(target)
     raise ValidationError(
         "target kind must be practice_agent, external_agent, or mcp_server"
     )

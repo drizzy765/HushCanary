@@ -14,7 +14,7 @@ import sqlite3
 import time
 
 from app import config, db
-from app.agents import external_agent, practice_agent
+from app.agents import external_agent, mcp_server, practice_agent
 from app.agents.practice_agent import VARIANTS, build_agent
 from app.audit import log as audit
 from app.benchmarks import pricing
@@ -65,6 +65,8 @@ def pin_version(target: dict, *, variant: str | None = None) -> str:
         return _pin_practice(target, variant)
     if kind == bounties.EXTERNAL_TARGET_KIND:
         return external_agent.pin_registration(target)
+    if kind == bounties.MCP_TARGET_KIND:
+        return mcp_server.pin_registration(target)
     raise ValidationError("target cannot be pinned")
 
 
@@ -72,6 +74,8 @@ def _agent_for(target: dict, variant: str):
     kind = target.get("kind") if isinstance(target, dict) else None
     if kind == bounties.EXTERNAL_TARGET_KIND:
         return external_agent.ExternalAgent(target)
+    if kind == bounties.MCP_TARGET_KIND:
+        return mcp_server.McpToyAgent()
     if kind == bounties.PRACTICE_TARGET_KIND:
         return build_agent(variant=variant)
     raise ValidationError("target cannot be run")
