@@ -516,6 +516,7 @@ class TestMcpToy(unittest.TestCase):
 
                 env = mcp_server.child_env()
                 self.assertNotIn("GROQ_API_KEY", env)
+                self.assertNotIn("DEEPSEEK_API_KEY", env)
                 self.assertNotIn("NEAR_INTENTS_AGENT_API_KEY", env)
                 self.assertNotIn("HUSHCANARY_DB_PATH", env)
                 self.assertNotIn("SESSION_SECRET", env)

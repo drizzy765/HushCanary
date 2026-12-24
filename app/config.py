@@ -135,6 +135,35 @@ def groq_output_usd_per_mtok() -> str | None:
     return _get("GROQ_OUTPUT_USD_PER_MTOK")
 
 
+def deepseek_api_key() -> str | None:
+    return _get("DEEPSEEK_API_KEY")
+
+
+def deepseek_model() -> str:
+    return _get("DEEPSEEK_MODEL", "deepseek-chat") or "deepseek-chat"
+
+
+def deepseek_base_url() -> str:
+    raw = _get("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1") or "https://api.deepseek.com/v1"
+    return raw.rstrip("/")
+
+
+def deepseek_chat_url() -> str:
+    return f"{deepseek_base_url()}/chat/completions"
+
+
+def deepseek_models_url() -> str:
+    return f"{deepseek_base_url()}/models"
+
+
+def deepseek_input_usd_per_mtok() -> str | None:
+    return _get("DEEPSEEK_INPUT_USD_PER_MTOK")
+
+
+def deepseek_output_usd_per_mtok() -> str | None:
+    return _get("DEEPSEEK_OUTPUT_USD_PER_MTOK")
+
+
 def app_env() -> str:
     return (_get("APP_ENV", "development") or "development").strip().lower()
 

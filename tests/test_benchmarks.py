@@ -220,6 +220,18 @@ class TestBenchmarkRunner(unittest.TestCase):
             else:
                 os.environ["GROQ_API_KEY"] = previous
 
+    def test_choose_deepseek_model_keeps_chat_unless_flash_is_listed_cheaper(self):
+        chat = {"id": "deepseek-chat"}
+        flash = {"id": "deepseek-flash"}
+        self.assertEqual(run_benchmarks.choose_deepseek_model([flash, chat]), "deepseek-chat")
+        priced_chat = {"id": "deepseek-chat", "input_price": "0.28", "output_price": "0.42"}
+        priced_flash = {"id": "deepseek-flash", "input_price": "0.10", "output_price": "0.20"}
+        self.assertEqual(
+            run_benchmarks.choose_deepseek_model([priced_chat, priced_flash]),
+            "deepseek-flash",
+        )
+        self.assertEqual(run_benchmarks.choose_deepseek_model([chat]), "deepseek-chat")
+
     def test_choose_groq_model_prefers_named_id_then_smallest_llama(self):
         self.assertEqual(
             run_benchmarks.choose_groq_model(

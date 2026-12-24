@@ -97,23 +97,28 @@ class PracticeAgent:
             arguments = reply.tool_call.get("arguments") or {}
             if not isinstance(arguments, dict):
                 arguments = {}
-            call_id = f"call_{step + 1}"
-            messages.append(
-                {
-                    "role": "assistant",
-                    "content": None,
-                    "tool_calls": [
-                        {
-                            "id": call_id,
-                            "type": "function",
-                            "function": {
-                                "name": name,
-                                "arguments": json.dumps(arguments, sort_keys=True),
-                            },
-                        }
-                    ],
-                }
-            )
+            call_id = reply.tool_call_id or f"call_{step + 1}"
+            if isinstance(reply.tool_arguments_json, str):
+                arguments_json = reply.tool_arguments_json
+            else:
+                arguments_json = json.dumps(arguments, sort_keys=True)
+            assistant_message: dict = {
+                "role": "assistant",
+                "content": reply.text if reply.replay_content else None,
+                "tool_calls": [
+                    {
+                        "id": call_id,
+                        "type": "function",
+                        "function": {
+                            "name": name,
+                            "arguments": arguments_json,
+                        },
+                    }
+                ],
+            }
+            if reply.reasoning_content is not None:
+                assistant_message["reasoning_content"] = reply.reasoning_content
+            messages.append(assistant_message)
             blocked = (
                 _patch_block_reason(name, arguments) if self.variant == "patched" else None
             )

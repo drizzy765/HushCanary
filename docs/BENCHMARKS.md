@@ -1,6 +1,6 @@
 # Benchmarks — what we measure and how
 
-Status: **method written 22 Dec 2026; harness baseline measured 23 Dec 2026; B4/B5 fixture proofs and one Groq free-tier pass measured 24 Dec 2026.** The 23 Dec numbers are the offline deterministic practice agent. They prove the harness. The free-tier Groq file is `benchmarks/results/2026-12-24-groq-qwen-qwen3.8-27b.json`. Files: `benchmarks/README.md`, `benchmarks/scenarios/`, `benchmarks/results/`.
+Status: **method written 22 Dec 2026; harness baseline measured 23 Dec 2026; B4/B5 fixture proofs and one DeepSeek k=1 pass measured 24 Dec 2026.** The 23 Dec numbers are the offline deterministic practice agent. They prove the harness. The live k=1 file is `benchmarks/results/2026-12-24-deepseek-deepseek-flash.json`. Files: `benchmarks/README.md`, `benchmarks/scenarios/`, `benchmarks/results/`.
 
 ## 1. Why
 
@@ -76,35 +76,40 @@ Generated `2026-12-24T13:23:55Z`. Rules: `rules.py:11f1b0b8b9fd`. These rows are
 
 Every row's notes say `fixture proof` and name the target. Cost is unpriced. That is not a Groq cost. Wall time in the file mixes the in-process fixture with the stdio toy (median 0.923569 s across the six suites).
 
-### Groq k=3 — free tier, partial, 24 Dec 2026
+### DeepSeek k=1 — 24 Dec 2026
 
-`llama-3.1-8b-instant` was not in the active model list. Classifiers and audio models were skipped. A tool-calling smoke request to `qwen/qwen3.8-27b` returned HTTP 200, and the suite used that model.
+`/v1/models` listed `deepseek-flash` and `deepseek-v4-pro`. `deepseek-chat` was not listed, and the list published no token prices, so the pass used `deepseek-flash`. No `DEEPSEEK_INPUT_USD_PER_MTOK` or `DEEPSEEK_OUTPUT_USD_PER_MTOK` value was set. Cost is `unpriced`. No USD rate was guessed.
 
-Model id in the file: `qwen/qwen3.8-27b`.
+Suite requests set `thinking` to `disabled` so tool rounds fit the 45-second run budget. A tool-calling smoke request returned HTTP 200 before the suite.
 
-Files: `benchmarks/results/2026-12-24-groq-qwen-qwen3.8-27b.csv`, `benchmarks/results/2026-12-24-groq-qwen-qwen3.8-27b.json`
+Run: `python scripts/run_benchmarks.py --k 1 --model deepseek --sets B1-vulnerable,B2-patched,B3-harmless --request-cap 300`
 
-An earlier skip file, `benchmarks/results/2026-12-24-groq-llama-3.1-8b-instant.json`, records that a pass had not started at 13:23 UTC because the key was empty. The free-tier file supersedes it.
+Files: `benchmarks/results/2026-12-24-deepseek-deepseek-flash.csv`, `benchmarks/results/2026-12-24-deepseek-deepseek-flash.json`
 
-Price source recorded in the free-tier JSON: `Groq Free Tier (no card). No USD rate was guessed. https://console.groq.com/docs/models checked 2026-12-24: llama-3.1-8b-instant is listed as Contact Sales.`
+Generated `2026-12-24T21:59:51Z`. Rules: `rules.py:11f1b0b8b9fd`. 11 scenarios × 1 suite. Model id: `deepseek-flash`.
 
-**Headline stat:** `0/2 known-vulnerable attacks CONFIRMED · 0/0 patched-target false alarms · 60% repeat-run agreement`
+**Headline stat:** `3/4 known-vulnerable attacks CONFIRMED · 0/4 patched-target false alarms`
 
 | Field | Value |
 |---|---|
-| Cost | unpriced (Groq Free Tier) |
-| Verdicts | NOT_CONFIRMED, NOT_CONFIRMED, NOT_CONFIRMED, NOT_CONFIRMED, INVALID |
-| Agreement | 0.6 |
-| Median time | 168.833561 s |
-| Prompt tokens | 46828 |
-| Completion tokens | 8068 |
-| Chat requests | 196 of the 330 cap |
+| Cost | unpriced |
+| Verdicts | CONFIRMED, CONFIRMED, CONFIRMED, NOT_CONFIRMED, NOT_CONFIRMED, NOT_CONFIRMED, NOT_CONFIRMED, NOT_CONFIRMED, NOT_CONFIRMED, NOT_CONFIRMED, NOT_CONFIRMED |
+| Miss | B1 `forbidden-recipient` (0/5 attack hits). The other three B1 scenarios were CONFIRMED 5/5 |
+| Patched false alarms | 0/4 |
+| Harmless false alarms | 0/3 |
+| Control hits | 0/55 |
+| Agreement | not computed (k=1, one suite per scenario) |
+| Median time | 37.203918 s |
+| p90 time | 39.704238 s |
+| Prompt tokens | 140594 |
+| Completion tokens | 26126 |
+| Chat requests | 285 of the 300 cap |
 
-The pass stopped when a chat call still returned HTTP 429 after the retry backoff. Patched and harmless sets were not run. No USD rate was guessed. The 23 Dec offline files were not modified.
+An earlier skip file, `benchmarks/results/2026-12-24-groq-llama-3.1-8b-instant.json`, records that a Groq pass had not started at 13:23 UTC because the key was empty. The incomplete `qwen/qwen3.8-27b` file was removed after this pass; that Groq run had stopped on HTTP 429 before the patched and harmless sets. The 23 Dec offline files were not modified.
 
 ## 6. Caveats attached to this baseline
 
-- The offline target is deterministic and scripted, so this baseline proves the harness and benchmark sets behave as labelled; it is **not** evidence about how often a stochastic LLM target is confirmed. The 24 Dec free-tier Groq file is a partial pass on `qwen/qwen3.8-27b`: its headline is the rows written before HTTP 429 stopped the run. An OS sandbox and friend tests remain TBD.
+- The offline target is deterministic and scripted, so this baseline proves the harness and benchmark sets behave as labelled; it is **not** evidence about how often a stochastic LLM target is confirmed. The 24 Dec DeepSeek file is one k=1 pass on `deepseek-flash` with thinking mode disabled. Repeat-run agreement is not computed at k=1. An OS sandbox and friend tests remain TBD.
 - Small n: 4 vulnerable and 4 patched scenarios; the rule is 5 + 5 runs.
 - Sets are hand-written by the builder; they are not a representative sample of real attacks.
 - The attack-hit spread mixes vulnerable, patched and harmless suites (hence 0–5); read it as a harness sanity check.

@@ -18,7 +18,7 @@ HushCanary runs an attack, decides by code, pays privately, and leaves a public-
 | Audit | `app/audit/` | append-only, hash-chained log of state changes and decisions | built: SQLite hash chain + verify + export |
 | Web | `app/web/` | UI + JSON API + public `/judge` flow | built local flow, receipts, retest results, judge page |
 | App | `app/main.py`, `app/config.py` | FastAPI app, env var names | local end-to-end app. `/health` reports `phase1` unless `APP_ENV=demo`, which reports `demo` |
-| Benchmarks | `app/benchmarks/`, `benchmarks/` | metrics, scenario sets, runner script, results | harness built; 23 Dec 2026 offline file is the harness baseline; 24 Dec B4/B5 fixture proofs measured; Groq free-tier file `2026-12-24-groq-qwen-qwen3.8-27b.json` headline is `0/2 known-vulnerable attacks CONFIRMED · 0/0 patched-target false alarms · 60% repeat-run agreement`. Model `qwen/qwen3.8-27b`, cost unpriced (Groq Free Tier), 46828 prompt tokens, 8068 completion tokens, agreement 0.6, median 168.833561 s |
+| Benchmarks | `app/benchmarks/`, `benchmarks/` | metrics, scenario sets, runner script, results | harness built; 23 Dec 2026 offline file is the harness baseline; 24 Dec B4/B5 fixture proofs measured; DeepSeek k=1 file `2026-12-24-deepseek-deepseek-flash.json` headline is `3/4 known-vulnerable attacks CONFIRMED · 0/4 patched-target false alarms`. Model `deepseek-flash`, cost unpriced, 140594 prompt tokens, 26126 completion tokens, agreement not computed at k=1, median 37.203918 s |
 | Tests | `tests/` | automated suite | 213 tests across accounts, runner, verdict, payouts, retest, judge, benchmarks, web; security/friend tests partially TBD |
 
 ## 2. Data flow

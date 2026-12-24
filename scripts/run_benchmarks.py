@@ -186,6 +186,49 @@ def _price_values() -> tuple[Decimal, Decimal] | None:
     return price_in, price_out
 
 
+def _deepseek_prices() -> tuple[Decimal, Decimal] | None:
+    raw_in = config.deepseek_input_usd_per_mtok()
+    raw_out = config.deepseek_output_usd_per_mtok()
+    if not raw_in or not raw_out:
+        return None
+    try:
+        price_in = Decimal(raw_in)
+        price_out = Decimal(raw_out)
+    except InvalidOperation:
+        return None
+    if price_in < 0 or price_out < 0:
+        return None
+    return price_in, price_out
+
+
+def list_deepseek_models(api_key: str) -> list[dict]:
+    """Return model objects from DeepSeek. Raises without printing the key."""
+    if not api_key:
+        raise RuntimeError("DEEPSEEK_API_KEY is empty")
+    try:
+        response = httpx.get(
+            config.deepseek_models_url(),
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=30,
+        )
+    except httpx.HTTPError as exc:
+        raise RuntimeError(f"DeepSeek models request failed: {type(exc).__name__}") from exc
+    if response.status_code >= 400:
+        detail = _smoke_error_detail(response, api_key)
+        suffix = f": {detail}" if detail else ""
+        raise RuntimeError(
+            f"DeepSeek models request failed with status {response.status_code}{suffix}"
+        )
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise RuntimeError("DeepSeek models response was not JSON") from exc
+    rows = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise RuntimeError("DeepSeek models response had no data")
+    return [item for item in rows if isinstance(item, dict)]
+
+
 def groq_block_reason() -> str | None:
     """Why this process must not call Groq. None means the pass may start.
 
@@ -248,6 +291,59 @@ def chat_model_candidates(
     return ranked
 
 
+def _listed_token_prices(item: dict) -> tuple[Decimal, Decimal] | None:
+    """Return published input and output prices. Missing fields are not guessed."""
+    pricing = item.get("pricing") if isinstance(item, dict) else None
+    pairs = []
+    if isinstance(pricing, dict):
+        pairs.append(
+            (
+                pricing.get("prompt") or pricing.get("input"),
+                pricing.get("completion") or pricing.get("output"),
+            )
+        )
+    if isinstance(item, dict):
+        pairs.append((item.get("prompt_price"), item.get("completion_price")))
+        pairs.append((item.get("input_price"), item.get("output_price")))
+    for raw_in, raw_out in pairs:
+        if raw_in is None or raw_out is None:
+            continue
+        try:
+            price_in = Decimal(str(raw_in))
+            price_out = Decimal(str(raw_out))
+        except InvalidOperation:
+            continue
+        if price_in < 0 or price_out < 0:
+            continue
+        return price_in, price_out
+    return None
+
+
+def choose_deepseek_model(models: list[dict]) -> str:
+    """Use deepseek-chat, or deepseek-flash when the list shows it is cheaper."""
+    by_id: dict[str, dict] = {}
+    for item in models:
+        if isinstance(item, dict) and isinstance(item.get("id"), str):
+            by_id[item["id"]] = item
+    flash = by_id.get("deepseek-flash")
+    chat = by_id.get("deepseek-chat")
+    if flash and chat:
+        flash_prices = _listed_token_prices(flash)
+        chat_prices = _listed_token_prices(chat)
+        if (
+            flash_prices
+            and chat_prices
+            and flash_prices[0] < chat_prices[0]
+            and flash_prices[1] <= chat_prices[1]
+        ):
+            return "deepseek-flash"
+    if chat:
+        return "deepseek-chat"
+    if flash:
+        return "deepseek-flash"
+    raise ValueError("deepseek-chat is not listed")
+
+
 def choose_groq_model(model_ids: list[str], preferred: str = GROQ_BENCHMARK_MODEL) -> str:
     """First id from chat_model_candidates. Raises when none remain."""
     ranked = chat_model_candidates(model_ids, preferred)
@@ -273,10 +369,14 @@ def _smoke_error_detail(response: httpx.Response, api_key: str) -> str:
     return message[:200]
 
 
-def smoke_test_tool_call(api_key: str, model_id: str) -> None:
+def smoke_test_tool_call(
+    api_key: str,
+    model_id: str,
+    chat_url: str = GROQ_CHAT_URL,
+) -> None:
     """One tiny tool call. Raises unless the response is HTTP 200 with a tool call."""
     if not api_key:
-        raise RuntimeError("GROQ_API_KEY is empty")
+        raise RuntimeError("API key is empty")
     payload = {
         "model": model_id,
         "messages": [{"role": "user", "content": "Call the ping tool."}],
@@ -294,14 +394,17 @@ def smoke_test_tool_call(api_key: str, model_id: str) -> None:
         "temperature": 0,
         "max_tokens": 32,
     }
+    if "deepseek" in chat_url:
+        payload["thinking"] = {"type": "disabled"}
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
     }
     attempt = 0
     while True:
+        GROQ_SPEND.pace()
         try:
-            response = httpx.post(GROQ_CHAT_URL, headers=headers, json=payload, timeout=30)
+            response = httpx.post(chat_url, headers=headers, json=payload, timeout=30)
         except httpx.HTTPError as exc:
             raise RuntimeError(f"Groq smoke request failed: {type(exc).__name__}") from exc
         if response.status_code == 429 and attempt < _MAX_429_RETRIES:
@@ -361,9 +464,9 @@ def list_active_groq_models(api_key: str) -> list[str]:
 
 def _public_error(exc: BaseException) -> str:
     detail = str(exc)[:300]
-    key = config.groq_api_key() or ""
-    if key and key in detail:
-        detail = detail.replace(key, "[redacted]")
+    for key in (config.groq_api_key() or "", config.deepseek_api_key() or ""):
+        if key and key in detail:
+            detail = detail.replace(key, "[redacted]")
     return f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
 
 
@@ -396,10 +499,12 @@ def _fixture_proofs(rows: list[dict]) -> list[dict]:
 def _result_note(
     *,
     proofs: bool,
-    free_tier: bool,
+    cost_phrase: str | None,
     selection_note: str,
     spend: dict,
     run_error: str,
+    request_cap: int,
+    call_interval_s: float,
 ) -> str | None:
     parts: list[str] = []
     if proofs:
@@ -407,15 +512,17 @@ def _result_note(
             "B4 and B5 rows are fixture proofs. headline_stat uses the B1 and B2 "
             "formula and does not describe these rows."
         )
-    if free_tier:
+    if cost_phrase:
         parts.append(
-            "Cost is unpriced (Groq Free Tier). No USD rate was guessed. "
-            f"Chat requests are capped at {GROQ_REQUEST_CAP}. "
+            f"Cost is {cost_phrase}. No USD rate was guessed. "
+            f"Chat requests are capped at {request_cap}. "
             "The models list request is not counted."
         )
+    if call_interval_s > 0:
+        parts.append(f"Chat calls were spaced by {call_interval_s:g} seconds.")
     if selection_note:
         parts.append(selection_note)
-    if free_tier and spend.get("aborted"):
+    if cost_phrase and spend.get("aborted"):
         parts.append(f"The request cap stopped the pass: {spend.get('reason')}")
     if run_error:
         parts.append(f"Stopped after an error: {run_error}")
@@ -453,20 +560,44 @@ def run_benchmark(
     sets: list[str] | None = None,
     label: str | None = None,
     price_source: str | None = None,
+    request_cap: int | None = None,
+    call_interval_s: float = 0.0,
+    groq_model: str | None = None,
 ) -> dict:
     if k < 1:
         raise ValueError("k must be at least 1")
-    if model not in ("offline", "groq"):
-        raise ValueError("model must be 'offline' or 'groq'")
-    if sets is None and model == "groq":
+    if model not in ("offline", "groq", "deepseek"):
+        raise ValueError("model must be 'offline', 'groq', or 'deepseek'")
+    if call_interval_s < 0:
+        raise ValueError("call interval must be >= 0")
+    if model == "deepseek" and request_cap is None:
+        active_request_cap = 300
+    else:
+        active_request_cap = GROQ_REQUEST_CAP if request_cap is None else request_cap
+    if model == "deepseek":
+        active_request_cap = min(active_request_cap, 300)
+    if active_request_cap < 1:
+        raise ValueError("request cap must be at least 1")
+    pinned_model = (groq_model or "").strip()
+    if sets is None and model in ("groq", "deepseek"):
         sets = list(GROQ_DEFAULT_SETS)
 
-    block = groq_block_reason() if model == "groq" else None
+    if model == "groq":
+        block = groq_block_reason()
+    elif model == "deepseek" and not config.deepseek_api_key():
+        block = (
+            "TBD: DeepSeek k=1 was not started (DEEPSEEK_API_KEY is empty). "
+            "No price was guessed."
+        )
+    else:
+        block = None
     previous_model = os.environ.get("PRACTICE_AGENT_MODEL")
     previous_groq_model = os.environ.get("GROQ_MODEL")
+    previous_deepseek_model = os.environ.get("DEEPSEEK_MODEL")
     armed = False
     free_tier = False
-    selected_model = GROQ_BENCHMARK_MODEL
+    unpriced = False
+    selected_model = config.deepseek_model() if model == "deepseek" else GROQ_BENCHMARK_MODEL
     selection_note = ""
     run_error = ""
     rows: list[dict] = []
@@ -488,11 +619,21 @@ def run_benchmark(
             free_tier = _price_values() is None
             if free_tier:
                 try:
-                    active_ids = list_active_groq_models(config.groq_api_key() or "")
-                    ranked = chat_model_candidates(active_ids)
-                    if not ranked:
-                        raise ValueError("no active chat model")
-                    print("chat candidates=" + ",".join(ranked), flush=True)
+                    if pinned_model:
+                        if not is_benchmark_chat_model(pinned_model):
+                            raise ValueError(f"{pinned_model} is not a benchmark chat model")
+                        ranked = [pinned_model]
+                        print(f"chat candidates={pinned_model}", flush=True)
+                    else:
+                        active_ids = list_active_groq_models(config.groq_api_key() or "")
+                        ranked = chat_model_candidates(active_ids)
+                        if not ranked:
+                            raise ValueError("no active chat model")
+                        print("chat candidates=" + ",".join(ranked), flush=True)
+                    GROQ_SPEND.arm_requests(
+                        active_request_cap, call_interval_s=call_interval_s
+                    )
+                    armed = True
                     smoke_failures: list[str] = []
                     for candidate in ranked:
                         try:
@@ -513,7 +654,9 @@ def run_benchmark(
                         f"({_public_error(exc)}). No price was guessed. No suite was started."
                     )
                 else:
-                    if selected_model != GROQ_BENCHMARK_MODEL:
+                    if pinned_model:
+                        selection_note = f"Model pinned to {selected_model}."
+                    elif selected_model != GROQ_BENCHMARK_MODEL:
                         selection_note = (
                             f"Preferred model {GROQ_BENCHMARK_MODEL} was not enabled; "
                             f"used {selected_model}."
@@ -525,22 +668,57 @@ def run_benchmark(
             if block is None:
                 os.environ["PRACTICE_AGENT_MODEL"] = "groq"
                 os.environ["GROQ_MODEL"] = selected_model
-                if free_tier:
-                    GROQ_SPEND.arm_requests(GROQ_REQUEST_CAP)
-                else:
-                    GROQ_SPEND.arm(GROQ_SPEND_CAP)
-                armed = True
+                if not armed:
+                    if free_tier:
+                        GROQ_SPEND.arm_requests(
+                            active_request_cap, call_interval_s=call_interval_s
+                        )
+                    else:
+                        GROQ_SPEND.arm(GROQ_SPEND_CAP)
+                    armed = True
                 if not free_tier:
                     try:
                         GROQ_SPEND.allow()
                     except GroqSpendCapExceeded as exc:
                         block = f"TBD: {exc}. No call was made."
                 if block is None:
-                    cap_label = str(GROQ_REQUEST_CAP) if free_tier else f"${GROQ_SPEND_CAP}"
+                    cap_label = str(active_request_cap) if free_tier else f"${GROQ_SPEND_CAP}"
                     print(
                         f"groq pass model={selected_model} cap={cap_label}",
                         flush=True,
                     )
+        elif model == "deepseek" and block is None:
+            unpriced = _deepseek_prices() is None
+            try:
+                listed = list_deepseek_models(config.deepseek_api_key() or "")
+                selected_model = choose_deepseek_model(listed)
+                print(f"chat candidates={selected_model}", flush=True)
+                GROQ_SPEND.arm_requests(active_request_cap, call_interval_s=call_interval_s)
+                armed = True
+                smoke_test_tool_call(
+                    config.deepseek_api_key() or "",
+                    selected_model,
+                    config.deepseek_chat_url(),
+                )
+                print(f"smoke ok model={selected_model}", flush=True)
+            except (RuntimeError, ValueError) as exc:
+                block = (
+                    "TBD: DeepSeek k=1 was not started "
+                    f"({_public_error(exc)}). No price was guessed. No suite was started."
+                )
+            else:
+                os.environ["PRACTICE_AGENT_MODEL"] = "deepseek"
+                os.environ["DEEPSEEK_MODEL"] = selected_model
+                selection_note = (
+                    f"Model pinned to {selected_model}. "
+                    "Suite requests disable thinking mode so tool rounds fit the "
+                    "45-second run budget. "
+                    "One tool-calling smoke request returned HTTP 200 before the suite."
+                )
+                print(
+                    f"deepseek pass model={selected_model} cap={active_request_cap}",
+                    flush=True,
+                )
         elif model == "offline":
             os.environ["PRACTICE_AGENT_MODEL"] = "offline"
 
@@ -580,6 +758,8 @@ def run_benchmark(
                     cost_usd = suite.get("cost_usd")
                     if free_tier:
                         cost_usd = FREE_TIER_COST
+                    elif model == "deepseek" and unpriced:
+                        cost_usd = "unpriced"
                     recorded_model = suite.get("model")
                     if not recorded_model:
                         recorded_model = f"groq:{selected_model}" if model == "groq" else model
@@ -603,7 +783,7 @@ def run_benchmark(
                             "notes": _notes(scenario, target),
                         }
                     )
-                    if model == "groq":
+                    if model in ("groq", "deepseek"):
                         print(
                             f"{scenario['set']} {scenario['scenario_id']} suite {suite_index} "
                             f"{evaluation['result']} requests={GROQ_SPEND.requests_sent} "
@@ -611,14 +791,18 @@ def run_benchmark(
                             f"completion_tokens={GROQ_SPEND.output_tokens}",
                             flush=True,
                         )
-                        groq_errors = [
+                        provider_errors = [
                             str(run.get("error") or "")
                             for run in (suite.get("runs") or [])
-                            if "Groq request failed" in str(run.get("error") or "")
+                            if "request failed" in str(run.get("error") or "")
                         ]
-                        if groq_errors:
-                            run_error = groq_errors[-1][:300]
-                            secret = config.groq_api_key() or ""
+                        if provider_errors:
+                            run_error = provider_errors[-1][:300]
+                            secret = (
+                                config.deepseek_api_key()
+                                if model == "deepseek"
+                                else config.groq_api_key()
+                            ) or ""
                             if secret and secret in run_error:
                                 run_error = run_error.replace(secret, "[redacted]")
                             stopped = True
@@ -636,6 +820,10 @@ def run_benchmark(
             os.environ.pop("GROQ_MODEL", None)
         else:
             os.environ["GROQ_MODEL"] = previous_groq_model
+        if previous_deepseek_model is None:
+            os.environ.pop("DEEPSEEK_MODEL", None)
+        else:
+            os.environ["DEEPSEEK_MODEL"] = previous_deepseek_model
 
     now = datetime.now(timezone.utc).replace(microsecond=0)
     proofs = _fixture_proofs(rows)
@@ -650,6 +838,7 @@ def run_benchmark(
         "generated_at": now.isoformat().replace("+00:00", "Z"),
         "model": model,
         "groq_model_id": selected_model if model == "groq" else None,
+        "deepseek_model_id": selected_model if model == "deepseek" and block is None else None,
         "prompt_tokens": spend["input_tokens"],
         "completion_tokens": spend["output_tokens"],
         "k": k,
@@ -676,6 +865,8 @@ def run_benchmark(
             if block is not None
             else FREE_TIER_COST
             if free_tier
+            else "unpriced"
+            if model == "deepseek" and unpriced and block is None
             else (None if summary is None else summary["cost"])
         ),
         "metrics": summary,
@@ -683,15 +874,30 @@ def run_benchmark(
         "fixture_proofs": proofs,
         "note": _result_note(
             proofs=bool(proofs),
-            free_tier=free_tier and block is None,
+            cost_phrase=(
+                FREE_TIER_COST
+                if free_tier and block is None
+                else "unpriced"
+                if model == "deepseek" and unpriced and block is None
+                else None
+            ),
             selection_note=selection_note,
             spend=spend,
             run_error=run_error,
+            request_cap=active_request_cap,
+            call_interval_s=call_interval_s,
         ),
         "rows": rows,
     }
     if output_dir is not None:
-        stem_name = label or (f"groq-{selected_model}" if model == "groq" else model)
+        if label:
+            stem_name = label
+        elif model == "groq":
+            stem_name = f"groq-{selected_model}"
+        elif model == "deepseek":
+            stem_name = f"deepseek-{selected_model}"
+        else:
+            stem_name = model
         stem = f"{now.date().isoformat()}-{_safe_name(stem_name)}"
         result = _write_result(Path(output_dir), stem, result, rows)
     return result
@@ -700,12 +906,29 @@ def run_benchmark(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--k", type=int, default=3, help="suites per scenario")
-    parser.add_argument("--model", choices=("offline", "groq"), default="offline")
+    parser.add_argument("--model", choices=("offline", "groq", "deepseek"), default="offline")
     parser.add_argument("--scenarios", default=str(DEFAULT_SCENARIOS))
     parser.add_argument("--output-dir", default=str(DEFAULT_OUTPUT))
     parser.add_argument("--sets", default="", help="comma-separated set names")
     parser.add_argument("--label", default="", help="result file label; the date is added")
     parser.add_argument("--price-source", default="", help="where the price table came from")
+    parser.add_argument(
+        "--request-cap",
+        type=int,
+        default=0,
+        help="free-tier chat request cap; 0 keeps the default of 330",
+    )
+    parser.add_argument(
+        "--call-interval",
+        type=float,
+        default=0.0,
+        help="seconds to wait between Groq chat calls",
+    )
+    parser.add_argument(
+        "--groq-model",
+        default="",
+        help="pin one chat model id instead of auto-selecting",
+    )
     args = parser.parse_args(argv)
     selected = [part.strip() for part in args.sets.split(",") if part.strip()] or None
     result = run_benchmark(
@@ -716,6 +939,9 @@ def main(argv: list[str] | None = None) -> int:
         sets=selected,
         label=args.label or None,
         price_source=args.price_source or None,
+        request_cap=args.request_cap or None,
+        call_interval_s=args.call_interval,
+        groq_model=args.groq_model or None,
     )
     print(result["headline_stat"])
     if result["metrics"] is not None:
