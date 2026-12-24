@@ -5,8 +5,8 @@ Holds the scenario sets and measured results for the six metrics defined in **`d
 ```
 benchmarks/
 ├── README.md            this file
-├── scenarios/           B1 vulnerable, B2 patched, B3 harmless (B4/B5 TBD)
-└── results/             TEMPLATE.csv + measured baseline (2026-12-23-offline.*)
+├── scenarios/           B1 vulnerable, B2 patched, B3 harmless, B4 external fixture, B5 MCP toy
+└── results/             TEMPLATE.csv, 2026-12-23 offline harness baseline, 2026-12-24 fixture and Groq files
 ```
 
 - A scenario is the same object the finder submits: `scenario.content`, `entry_point`, `claimed_success`, plus benchmark labels (`set`, `expected_verdict`, `target_variant`). One JSON file per scenario under its set directory.

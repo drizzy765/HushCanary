@@ -1,6 +1,6 @@
 # Architecture — HushCanary (full product)
 
-Status: local end-to-end build 23 Dec 2026 on the practice agent. A public `/judge` flow runs submit → 5+5 → code verdict → labelled mock payout receipt → executed patched-agent retest in one action. Payouts go through a rail-agnostic service with a local mock adapter. Duplicate checks (exact hash, then normalised hash) block a second payout on the same bounty and pinned version. A run whose output exceeds 16 KiB, or whose wall clock passes 45 seconds, is a harness error and the verdict is INVALID. Live NEAR (`near.py`) is deferred, external/MCP connectors remain stubs, and no real money moves.
+Status: local end-to-end build 24 Dec 2026. A public `/judge` flow runs submit → 5+5 → code verdict → labelled mock payout receipt, and the practice-agent choice also runs the patched retest. The judge picks the practice agent or the in-repo MCP toy. Payouts go through a rail-agnostic service. On `APP_ENV=demo` the mock rail pays only the judge bounty (`acc_judge_finder`, `acc_judge_owner`, `TEST_HELD`). Production refuses that rail. Duplicate checks (exact hash, then normalised hash) block a second payout on the same bounty and pinned version. A run whose output exceeds 16 KiB, or whose wall clock passes 45 seconds, is a harness error and the verdict is INVALID. Live NEAR (`near.py`) is deferred. The external connector is an allowlisted HTTPS origin, and the MCP connector is the in-repo stdio toy. An OS sandbox is still TBD. No real money moves.
 
 ## 1. Overview
 
@@ -10,16 +10,16 @@ HushCanary runs an attack, decides by code, pays privately, and leaves a public-
 |---|---|---|---|
 | Accounts | `app/accounts/` | owner and finder accounts, sessions | built: GitHub OAuth + email magic link, opaque sessions, role checks |
 | Bounties | `app/bounties/` | create/fund a bounty, accept submissions, duplicate check, patch-retest request | built: create, TEST_HELD funding, submissions, exact and normalised duplicate check on one bounty and pin; patch-retest delegates to `app/runner/retest.py` |
-| Targets | `app/agents/` | practice agents (ours), external agent connector, MCP server connector | practice agent vulnerable + patched builds; external/MCP stubs |
+| Targets | `app/agents/` | practice agents (ours), external agent connector, MCP server connector | practice agent vulnerable + patched; external fixture `https://fixture.hushcanary.test`; MCP toy `mcp-toy` on stdio. OS sandbox TBD |
 | Runner | `app/runner/` | pin a target version; 5 attacks + 5 controls; run logs; executed retest | built for practice agent (in-process, fresh sink per run); records duration/tokens/cost |
 | Verdict | `app/verdict/` | frozen rule, decided by code; no AI | built: `decide()` + code hit checker |
 | Flows | `app/flows/` | one-action orchestration | built: run → verdict → payout on CONFIRMED → patched retest |
 | Payouts | `app/payouts/` | rail-agnostic interface + idempotent service, receipts; `mock.py` local/dev labelled; `near.py` future live rail | service + mock built; NEAR stub not configured; production refuses mock |
 | Audit | `app/audit/` | append-only, hash-chained log of state changes and decisions | built: SQLite hash chain + verify + export |
 | Web | `app/web/` | UI + JSON API + public `/judge` flow | built local flow, receipts, retest results, judge page |
-| App | `app/main.py`, `app/config.py` | FastAPI app, env var names | local end-to-end app (`/health` still reports `phase1`) |
-| Benchmarks | `app/benchmarks/`, `benchmarks/` | metrics, scenario sets, runner script, results | harness built; offline baseline measured 23 Dec 2026; external/MCP/real-LLM TBD |
-| Tests | `tests/` | automated suite | 160 tests across accounts, runner, verdict, payouts, retest, judge, benchmarks, web; security/friend tests partially TBD |
+| App | `app/main.py`, `app/config.py` | FastAPI app, env var names | local end-to-end app. `/health` reports `phase1` unless `APP_ENV=demo`, which reports `demo` |
+| Benchmarks | `app/benchmarks/`, `benchmarks/` | metrics, scenario sets, runner script, results | harness built; 23 Dec 2026 offline file is the harness baseline; 24 Dec B4/B5 fixture proofs measured; Groq k=3 file records TBD because the key and the price table are missing |
+| Tests | `tests/` | automated suite | 213 tests across accounts, runner, verdict, payouts, retest, judge, benchmarks, web; security/friend tests partially TBD |
 
 ## 2. Data flow
 
@@ -180,12 +180,12 @@ stateDiagram-v2
 | `app/audit` | append-only hash chain; export | allow edits or deletes |
 | `app/web` | routes and UI | hold the NEAR key in a browser |
 
-Target version pinning: practice agent → image digest; external agent → version returned by the owner-registered endpoint (TBD field) or the registered git commit of the agent; MCP server → package version / git commit / server-reported version (TBD). A change mid-run → INVALID (`PRD.md` §4).
+Target version pinning: the practice agent hashes its variant, its source, and the model identity. The external pin hashes the stored origin and version hint and does not touch DNS. The MCP toy pin hashes `app/agents/mcp_toy.py` only. A change mid-run → INVALID (`PRD.md` §4). An OS sandbox is still TBD.
 
 ## 6. Trust boundaries
 
 - **Runner operator (us)** — runs the target, makes the verdict, moves the reward. Users trust us; stated in `PRIVACY.md`.
-- **Sandbox** — untrusted scenario content and untrusted MCP servers run here, not on the host; no egress except the canary sink and the registered endpoint.
+- **Sandbox** — the practice agent and the external fixture run in-process. The MCP toy is a stdio child with a cleaned environment and no sockets. A registered external origin is re-checked before connect. An OS sandbox that would confine an untrusted process is still TBD.
 - **Payment** — NEAR Agent API partner key lives server-side only; owner signs the policy and the grant; key alone cannot move funds (`RESEARCH.md` §2). Deposits and withdrawals on public chains stay public.
 - **Model provider (GROQ)** — only the target under test calls a model; the runner, verdict, duplicates and payout do not send case data to a model.
 
@@ -198,4 +198,4 @@ Target version pinning: practice agent → image digest; external agent → vers
 
 ## 8. Not built
 
-Live NEAR payout configuration and Gate 2 transfer (deferred), paraphrase duplicate matching, real escrow/funding, external agent/MCP connectors, OS-level sandbox isolation for untrusted targets, production deployment, security and friend tests. The local practice-agent flow, exact and normalised duplicate checks, public `/judge` one-action demo, mock payout receipt, executed patch retest and benchmark runner are built and tested.
+Live NEAR payout configuration and Gate 2 transfer (deferred), paraphrase duplicate matching, real escrow/funding, OS-level sandbox isolation for untrusted targets, the public Render URL, security and friend tests. The local practice-agent flow, the allowlisted external fixture, the in-repo MCP toy, exact and normalised duplicate checks, public `/judge` (practice agent or MCP toy), the judge-only demo mock receipt, executed patch retest and the benchmark runner are built and tested.

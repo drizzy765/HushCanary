@@ -70,8 +70,8 @@ Constants live in `app/verdict/rules.py`. Changing them is a product decision, n
 | Target | What the owner registers | How the runner runs it |
 |---|---|---|
 | Practice agent (ours) | a named practice agent and version | in-process, pinned image |
-| Real external agent | endpoint + test credentials + version | sandboxed client, egress limited to the endpoint + canary sink |
-| MCP server | server command or URL + version | sandboxed server process, tools listed and recorded; no egress except the sink |
+| Real external agent | one `https` origin + version hint | HTTPS client to that origin. The public demo accepts no URL. The measured target is the in-repo fixture `https://fixture.hushcanary.test` (no socket, no DNS). An OS sandbox is still TBD |
+| MCP server | the fixed id `mcp-toy` | in-repo stdio toy, clean environment, no sockets. Tool text is recorded and does not decide the verdict. The public demo accepts no command. An OS sandbox is still TBD |
 
 Target registration rules, health checks and version resolution are in `ARCHITECTURE.md` §5. No third-party target can be attacked unless its owner registered it (T12, `THREAT_MODEL.md`).
 
@@ -100,7 +100,7 @@ Target registration rules, health checks and version resolution are in `ARCHITEC
 - Mobile apps; multi-tenant hosting SLAs; token.
 - Any AI that decides a verdict or scores prose.
 
-**Mock policy (updated 23 Dec 2026):** the MOCK payout adapter (`app/payouts/mock.py`) is allowed in the local development flow, automated tests and local demos, but every receipt and screen must label it as `MOCK PAYOUT — NO REAL FUNDS`. It is selected only via `PAYOUT_RAIL=mock` and must be refused when `APP_ENV=production`; any live or public deployment must use a configured real rail. A benchmark row that includes a payout must name the rail.
+**Mock policy (updated 24 Dec 2026):** the MOCK payout adapter (`app/payouts/mock.py`) is allowed in the local development flow, automated tests and local demos, but every receipt and screen must label it as `MOCK PAYOUT — NO REAL FUNDS`. It is selected only via `PAYOUT_RAIL=mock`. `APP_ENV=production` (and `prod`) refuses that rail for every caller, including `/judge`. On `APP_ENV=demo`, a non-real adapter may pay only when the finder is `acc_judge_finder`, the owner is `acc_judge_owner`, and `funding_state` is `TEST_HELD`. Any other demo pay is refused before a payout row is inserted. A benchmark row that includes a payout must name the rail.
 
 ## 8. Acceptance criteria (product, by 10 Jan 2027)
 
@@ -122,6 +122,6 @@ Target registration rules, health checks and version resolution are in `ARCHITEC
 - Q3. Finder onboarding to a NEAR Intents account — decide before the first real payout.
 - Q4. Submission storage protection (encryption at rest; who can read it) — design in `PRIVACY.md`; TBD.
 - Q5. Duplicate "near-identical" definition — **decided for launch of the local check, 23 Dec 2026:** exact hash of `{entry_point, scenario, claimed_success}`, then a normalised hash of the same object after Unicode NFKC, casefold, trim, and collapsing whitespace. Punctuation stays. Match is the same bounty and the same pinned version. The earliest CONFIRMED verdict is the one that can be paid. Semantic similarity is still open.
-- Q6. Sandbox isolation mechanism for external agent and MCP targets — decide before connecting the first external target.
+- Q6. Sandbox isolation for external agent and MCP targets — **decided for this phase, 24 Dec 2026:** the external connector is an HTTPS client to one owner-registered origin. The MCP connector is the in-repo stdio toy `mcp-toy`, with a clean environment and no sockets. The public demo never accepts a user-supplied URL or command. The benchmark origin is `https://fixture.hushcanary.test`. An OS sandbox is still open (TBD).
 - Q7. Retry cap for INVALID runs and who owns the cost — TBD.
 - Q8. First customer interviews — TBD.

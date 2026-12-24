@@ -6,9 +6,9 @@ BNB Privacy Hackathon, NEAR Intents track. Criteria (HackQuest page, read 22 Dec
 
 | Criterion | Our claim in one line | Evidence by submission | Status |
 |---|---|---|---|
-| Originality | a bounty where code decides from a live reproduction (5 attacks + 5 controls) and the finder is paid privately by the owner's agent — for small AI-agent and MCP-server teams | docs, working local product, difference table vs Ulysses / SealedBounty | **partial** — local practice-agent flow built; live NEAR and external/MCP targets pending |
+| Originality | a bounty where code decides from a live reproduction (5 attacks + 5 controls) and the finder is paid privately by the owner's agent — for small AI-agent and MCP-server teams | docs, working local product, difference table vs Ulysses / SealedBounty | **partial** — local flow built, including the allowlisted external fixture and the in-repo MCP toy; live NEAR still pending |
 | Real-world applicability | small agent/MCP teams have no bounty program and cannot triage the report flood; finders cannot be paid without being identified | documented evidence (`RESEARCH.md`), named user, the product itself supports real external agents and MCP servers, 3 customer conversations (TBD) | **OPEN** — interviews not done yet |
-| Production readiness | planned product: accounts, funded bounties, private submissions, isolated 5+5 runs, code verdicts, duplicate checks, **real NEAR confidential payouts**, patch retest, audit log, benchmarks | codebase, live app, local `/judge` flow, `BENCHMARKS.md` baseline, `TESTING.md` results, 60-second video recorded from the finished product | **gap** — local end-to-end flow, exact/normalised duplicate checks, and clearly labelled mock payout built; live NEAR, paraphrase matching, external/MCP, deploy pending |
+| Production readiness | planned product: accounts, funded bounties, private submissions, isolated 5+5 runs, code verdicts, duplicate checks, **real NEAR confidential payouts**, patch retest, audit log, benchmarks | codebase, local `/judge` flow, `BENCHMARKS.md`, `TESTING.md`, 60-second video recorded from the finished product | **gap** — local flow, fixture and MCP toy, exact/normalised duplicate checks, and clearly labelled mock payout built; live NEAR, paraphrase matching, OS sandbox, and the public URL are still open |
 
 ## 1. Originality
 
@@ -41,7 +41,7 @@ BNB Privacy Hackathon, NEAR Intents track. Criteria (HackQuest page, read 22 Dec
 
 ## 3. Production readiness
 
-**What the product will have by 10 Jan 2027 (target):** owner and finder accounts; bounty creation with real funding; private attack submission; isolated 5 attack + 5 control runs; automatic verdict by code; duplicate checks; **real NEAR Confidential Intents payouts** with receipts; patch retest; hash-chained audit log; practice agents plus a real external agent and an MCP server connected; benchmarks with numbers; test results. In the current local build (23 Dec 2026) Gate 2 is deferred: the full practice-agent flow, idempotent payout service, clearly labelled mock receipts, executed patch retest, public `/judge` action and offline benchmark baseline are built; mock is local/dev only and production refuses it.
+**What the product will have by 10 Jan 2027 (target):** owner and finder accounts; bounty creation with real funding; private attack submission; isolated 5 attack + 5 control runs; automatic verdict by code; duplicate checks; **real NEAR Confidential Intents payouts** with receipts; patch retest; hash-chained audit log; practice agents plus a real external agent and an MCP server connected; benchmarks with numbers; test results. In the current local build (24 Dec 2026) Gate 2 is deferred: the practice-agent flow, the allowlisted external fixture, the in-repo MCP toy, the `/judge` choice between those two, idempotent payout service, clearly labelled mock receipts, and executed patch retest are built. On `APP_ENV=demo` the mock rail pays only the judge bounty. Production refuses that rail.
 
 **NEAR facts we rely on** (docs, `RESEARCH.md` §2):
 - The Agent API is "an experimental, mainnet-only beta" — we say so.
@@ -51,9 +51,9 @@ BNB Privacy Hackathon, NEAR Intents track. Criteria (HackQuest page, read 22 Dec
 - Deposits and withdrawals on public chains are public and often pairable — disclosed in `PRIVACY.md`.
 
 **Gaps (marked).**
-- Local practice-agent flow is built (23 Dec), including exact and normalised duplicate checks on one bounty and pin. External/MCP connectors, paraphrase matching, and real funding remain unbuilt.
+- Local practice-agent flow is built, including exact and normalised duplicate checks on one bounty and pin. The allowlisted external fixture and the in-repo MCP toy are built. Paraphrase matching, an OS sandbox, and real funding remain unbuilt.
 - Real transfer not yet proven: Gate 2 is deferred (`ROADMAP.md`); local payouts are clearly labelled mock.
-- Benchmark baseline is deterministic offline only (4/4 vulnerable confirmed, 0/4 patched false alarms, 100% repeat agreement); real-LLM and external/MCP numbers and friend-test results remain **TBD**.
+- The 23 Dec offline baseline is a harness result (4/4 vulnerable confirmed, 0/4 patched false alarms, 100% repeat agreement). B4 (`https://fixture.hushcanary.test`) and B5 (`mcp-toy`) are fixture proofs in `benchmarks/results/2026-12-24-b4-b5-fixtures.json`: each scenario CONFIRMED 3/3 with 0 control hits. The Groq headline, quoted from `benchmarks/results/2026-12-24-groq-llama-3.1-8b-instant.json`, is: TBD: Groq k=3 on llama-3.1-8b-instant was not started (GROQ_API_KEY is empty; GROQ_INPUT_USD_PER_MTOK or GROQ_OUTPUT_USD_PER_MTOK is missing or not a non-negative number). No price was guessed. Spend recorded is $0 of the $0.50 cap. Friend-test results remain **TBD**.
 - Escrow design, finder onboarding and demand interviews: open (`PRD.md` §9).
 
 ## 4. Claims we will not make

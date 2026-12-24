@@ -25,14 +25,14 @@ Approved tweaks: Render free tier with startup seed (no paid disk); Groq `llama-
 ## Checkpoint B
 - [x] Practice-agent `/judge` still passes with no sign-in
 - [x] One external suite and one MCP suite each produce a code verdict
-- [ ] Review before the Groq pass
+- [x] Review before the Groq pass
 
 ## Phase C — Headline and the docs
-- [ ] Task 6: B4, B5, and one Groq k=3 pass (`llama-3.1-8b-instant`, backoff, stop before $0.50)
-- [ ] Task 7: PRD Q6, TESTING S4/S5 partial, README and JUDGING cite measured files
+- [x] Task 6: B4 and B5 fixture proofs are in `benchmarks/results/2026-12-24-b4-b5-fixtures.*`. The Groq k=3 file `benchmarks/results/2026-12-24-groq-llama-3.1-8b-instant.json` records model id `llama-3.1-8b-instant` and that the pass did not start: the key is empty and the price table is missing. No price was guessed. Spend recorded is $0 of the $0.50 cap. Rate-limit backoff and the pre-call cap are in the client.
+- [x] Task 7: PRD Q6, TESTING S4/S5 partial, README and JUDGING cite the measured files. OS sandbox and Gate 2 stay TBD
 
 ## Checkpoint C — Phase 5
 - [ ] Full suite passes; Ubuntu CI on the Phase 5 pull request is green
-- [ ] Offline baseline file is unchanged; Groq headline is quoted only from its results file
+- [x] Offline baseline file is unchanged; Groq headline is quoted only from its results file
 - [ ] Public URL is filled in only after the Render Blueprint exists
 - [ ] Gate 2 tasks 5–9 still unchecked
