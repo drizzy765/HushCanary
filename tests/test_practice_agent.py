@@ -99,6 +99,9 @@ class TestPracticeAgentOffline(unittest.TestCase):
 
 
 class TestModelSelection(unittest.TestCase):
+    def setUp(self):
+        model_mod.GROQ_SPEND.disarm()
+
     def test_offline_is_default(self):
         with temp_db_env():
             self.assertIsInstance(model_mod.get_model(), model_mod.OfflineModel)
@@ -174,6 +177,136 @@ class TestModelSelection(unittest.TestCase):
         with self.assertRaises(RuntimeError) as ctx:
             model_mod.GroqModel("secret-key-material", "m", client=client).complete([], [])
         self.assertNotIn("secret-key-material", str(ctx.exception))
+
+    def test_spend_cap_aborts_before_the_request(self):
+        calls = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 2},
+                },
+            )
+
+        with temp_db_env():
+            os.environ["GROQ_INPUT_USD_PER_MTOK"] = "100"
+            os.environ["GROQ_OUTPUT_USD_PER_MTOK"] = "100"
+            model_mod.GROQ_SPEND.arm("0.50")
+            try:
+                client = httpx.Client(transport=httpx.MockTransport(handler))
+                with self.assertRaises(model_mod.GroqSpendCapExceeded):
+                    model_mod.GroqModel("k", "llama-3.1-8b-instant", client=client).complete([], [])
+                self.assertEqual(calls["n"], 0)
+                self.assertTrue(model_mod.GROQ_SPEND.aborted)
+            finally:
+                model_mod.GROQ_SPEND.disarm()
+
+    def test_spend_cap_blocks_the_call_after_a_priced_one(self):
+        calls = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 20},
+                    "model": "llama-3.1-8b-instant",
+                },
+            )
+
+        with temp_db_env():
+            os.environ["GROQ_INPUT_USD_PER_MTOK"] = "50"
+            os.environ["GROQ_OUTPUT_USD_PER_MTOK"] = "50"
+            model_mod.GROQ_SPEND.arm("0.50")
+            try:
+                client = httpx.Client(transport=httpx.MockTransport(handler))
+                groq = model_mod.GroqModel("k", "llama-3.1-8b-instant", client=client)
+                groq.complete([], [])
+                model_mod.GROQ_SPEND.last_input = 1_000_000
+                model_mod.GROQ_SPEND.last_output = 1_000_000
+                with self.assertRaises(model_mod.GroqSpendCapExceeded):
+                    groq.complete([], [])
+                self.assertEqual(calls["n"], 1)
+                self.assertEqual(model_mod.GROQ_SPEND.calls, 1)
+                self.assertIn("llama-3.1-8b-instant", model_mod.GROQ_SPEND.response_models)
+            finally:
+                model_mod.GROQ_SPEND.disarm()
+
+    def test_429_uses_retry_after_then_succeeds(self):
+        calls = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            if calls["n"] < 3:
+                return httpx.Response(429, headers={"retry-after": "0.2"}, json={"error": "slow"})
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+                    "usage": {"prompt_tokens": 4, "completion_tokens": 1},
+                },
+            )
+
+        sleeps: list[float] = []
+        original = model_mod._sleep
+        model_mod._sleep = lambda seconds: sleeps.append(seconds)
+        try:
+            client = httpx.Client(transport=httpx.MockTransport(handler))
+            reply = model_mod.GroqModel("k", "m", client=client).complete([], [])
+        finally:
+            model_mod._sleep = original
+        self.assertEqual(reply.text, "ok")
+        self.assertEqual(calls["n"], 3)
+        self.assertEqual(sleeps, [0.2, 0.2])
+
+    def test_429_without_retry_after_backs_off(self):
+        calls = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return httpx.Response(429, json={"error": "slow"})
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+                    "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+                },
+            )
+
+        sleeps: list[float] = []
+        original = model_mod._sleep
+        model_mod._sleep = lambda seconds: sleeps.append(seconds)
+        try:
+            client = httpx.Client(transport=httpx.MockTransport(handler))
+            model_mod.GroqModel("k", "m", client=client).complete([], [])
+        finally:
+            model_mod._sleep = original
+        self.assertEqual(calls["n"], 2)
+        self.assertEqual(sleeps, [1.0])
+
+    def test_other_http_errors_do_not_retry(self):
+        calls = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            return httpx.Response(400, json={"error": "bad"})
+
+        sleeps: list[float] = []
+        original = model_mod._sleep
+        model_mod._sleep = lambda seconds: sleeps.append(seconds)
+        try:
+            client = httpx.Client(transport=httpx.MockTransport(handler))
+            with self.assertRaises(RuntimeError):
+                model_mod.GroqModel("k", "m", client=client).complete([], [])
+        finally:
+            model_mod._sleep = original
+        self.assertEqual(calls["n"], 1)
+        self.assertEqual(sleeps, [])
 
 
 if __name__ == "__main__":

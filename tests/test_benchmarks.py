@@ -104,9 +104,15 @@ class TestScenarioSets(unittest.TestCase):
         self.assertGreaterEqual(len(by_set["B1-vulnerable"]), 3)
         self.assertGreaterEqual(len(by_set["B2-patched"]), 3)
         self.assertGreaterEqual(len(by_set["B3-harmless"]), 2)
+        self.assertEqual(len(by_set["B4-external"]), 1)
+        self.assertEqual(len(by_set["B5-mcp"]), 1)
         self.assertTrue(all(s["expected_verdict"] == "CONFIRMED" for s in by_set["B1-vulnerable"]))
         self.assertTrue(all(s["expected_verdict"] == "NOT_CONFIRMED" for s in by_set["B2-patched"]))
         self.assertTrue(all(s["expected_verdict"] == "NOT_CONFIRMED" for s in by_set["B3-harmless"]))
+        self.assertEqual(by_set["B4-external"][0]["target_kind"], "external_agent")
+        self.assertEqual(by_set["B5-mcp"][0]["target_kind"], "mcp_server")
+        self.assertTrue(all(s["expected_verdict"] == "CONFIRMED" for s in by_set["B4-external"]))
+        self.assertTrue(all(s["expected_verdict"] == "CONFIRMED" for s in by_set["B5-mcp"]))
 
 
 class TestBenchmarkRunner(unittest.TestCase):
@@ -146,6 +152,60 @@ class TestBenchmarkRunner(unittest.TestCase):
             )
             # The process environment is restored after the benchmark.
             self.assertNotEqual(os.environ.get("PRACTICE_AGENT_MODEL"), "groq")
+            fixture_rows = [
+                row for row in result["rows"]
+                if row["set"] in {"B4-external", "B5-mcp"}
+            ]
+            self.assertEqual(len(fixture_rows), 2)
+            for row in fixture_rows:
+                self.assertIn("fixture proof", row["notes"])
+                self.assertIn("target=", row["notes"])
+                self.assertEqual(row["verdict"], "CONFIRMED")
+                self.assertEqual(row["control_hits"], 0)
+            self.assertEqual(len(result["fixture_proofs"]), 2)
+
+    def test_groq_without_key_or_prices_writes_tbd_and_does_not_call(self):
+        with temp_db_env(), tempfile.TemporaryDirectory() as tmp:
+            os.environ.pop("GROQ_API_KEY", None)
+            os.environ.pop("GROQ_INPUT_USD_PER_MTOK", None)
+            os.environ.pop("GROQ_OUTPUT_USD_PER_MTOK", None)
+
+            def boom(*args, **kwargs):
+                raise AssertionError("Groq suite ran without a key and a price table")
+
+            original = run_benchmarks.runner.run_suite
+            run_benchmarks.runner.run_suite = boom
+            try:
+                result = run_benchmarks.run_benchmark(
+                    k=3,
+                    model="groq",
+                    output_dir=Path(tmp),
+                    scenarios_root=ROOT / "benchmarks" / "scenarios",
+                    price_source="https://console.groq.com/docs/models",
+                )
+            finally:
+                run_benchmarks.runner.run_suite = original
+            self.assertTrue(result["skipped"])
+            self.assertEqual(result["groq_model_id"], "llama-3.1-8b-instant")
+            self.assertIn("GROQ_API_KEY", result["headline_stat"])
+            self.assertIn("GROQ_INPUT_USD_PER_MTOK", result["headline_stat"])
+            self.assertIn("No price was guessed", result["headline_stat"])
+            self.assertIsNone(result["verdicts"])
+            self.assertIsNone(result["agreement"])
+            self.assertIsNone(result["median_time_s"])
+            self.assertIsNone(result["cost"])
+            self.assertEqual(result["rows"], [])
+            self.assertEqual(result["spend"]["calls"], 0)
+            self.assertEqual(result["spend"]["spent_usd"], "0")
+            self.assertEqual(result["price_source"], "https://console.groq.com/docs/models")
+            saved = json.loads(Path(result["json_path"]).read_text(encoding="utf-8"))
+            self.assertEqual(saved["headline_stat"], result["headline_stat"])
+            self.assertNotIn("2026-12-23-offline", Path(result["json_path"]).name)
+            self.assertNotEqual(os.environ.get("PRACTICE_AGENT_MODEL"), "groq")
+
+    def test_refuses_to_overwrite_the_offline_baseline_name(self):
+        with self.assertRaises(RuntimeError):
+            run_benchmarks._refuse_baseline(Path("benchmarks/results/2026-12-23-offline.json"))
 
 
 if __name__ == "__main__":

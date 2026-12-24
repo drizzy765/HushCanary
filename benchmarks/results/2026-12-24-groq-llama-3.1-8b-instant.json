@@ -1,0 +1,36 @@
+{
+  "agreement": null,
+  "cost": null,
+  "fixture_proofs": [],
+  "generated_at": "2026-12-24T13:23:57Z",
+  "groq_model_id": "llama-3.1-8b-instant",
+  "headline_stat": "TBD: Groq k=3 on llama-3.1-8b-instant was not started (GROQ_API_KEY is empty; GROQ_INPUT_USD_PER_MTOK or GROQ_OUTPUT_USD_PER_MTOK is missing or not a non-negative number). No price was guessed. Spend recorded is $0 of the $0.50 cap.",
+  "k": 3,
+  "median_time_s": null,
+  "metrics": null,
+  "model": "groq",
+  "note": null,
+  "price_source": "https://console.groq.com/docs/models checked 2026-12-24: llama-3.1-8b-instant is listed as Contact Sales, so no numeric price was entered",
+  "price_table": null,
+  "rows": [],
+  "rules_version": "rules.py:11f1b0b8b9fd",
+  "scenario_count": 0,
+  "sets": [
+    "B1-vulnerable",
+    "B2-patched",
+    "B3-harmless"
+  ],
+  "skip_reason": "TBD: Groq k=3 on llama-3.1-8b-instant was not started (GROQ_API_KEY is empty; GROQ_INPUT_USD_PER_MTOK or GROQ_OUTPUT_USD_PER_MTOK is missing or not a non-negative number). No price was guessed. Spend recorded is $0 of the $0.50 cap.",
+  "skipped": true,
+  "spend": {
+    "aborted": false,
+    "calls": 0,
+    "cap_usd": "0.50",
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "reason": "",
+    "response_model_ids": [],
+    "spent_usd": "0"
+  },
+  "verdicts": null
+}

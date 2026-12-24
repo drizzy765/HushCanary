@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, Protocol
 
 import httpx
@@ -22,6 +24,136 @@ from app import config
 
 GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_MAX_429_RETRIES = 5
+_RETRY_AFTER_CAP_S = 120.0
+_BACKOFF_CAP_S = 60.0
+_ASSUMED_INPUT_TOKENS = 8000
+_ASSUMED_OUTPUT_TOKENS = 512
+
+
+def _sleep(seconds: float) -> None:
+    time.sleep(seconds)
+
+
+def _retry_delay(response: httpx.Response, attempt: int) -> float:
+    """Honor Retry-After when it is a number of seconds. Otherwise back off."""
+    header = response.headers.get("retry-after")
+    if header:
+        try:
+            parsed = float(header.strip())
+        except ValueError:
+            parsed = -1.0
+        if parsed >= 0:
+            return min(parsed, _RETRY_AFTER_CAP_S)
+    return min(2.0 ** attempt, _BACKOFF_CAP_S)
+
+
+class GroqSpendCapExceeded(RuntimeError):
+    """Raised before an HTTP call whose estimate would cross the armed cap."""
+
+
+@dataclass
+class GroqSpendGuard:
+    """Process-wide cap checked before each Groq HTTP call.
+
+    Unarmed by default. The benchmark script arms one pass. A new GroqModel
+    is built for every practice-agent run, so the total has to live here.
+    """
+
+    cap: Decimal | None = None
+    spent: Decimal = field(default_factory=lambda: Decimal("0"))
+    calls: int = 0
+    aborted: bool = False
+    reason: str = ""
+    last_input: int | None = None
+    last_output: int | None = None
+    input_tokens: int = 0
+    output_tokens: int = 0
+    response_models: set[str] = field(default_factory=set)
+
+    def arm(self, cap_usd: str) -> None:
+        cap = Decimal(str(cap_usd))
+        if cap < 0:
+            raise ValueError("spend cap must be >= 0")
+        self.cap = cap
+        self.spent = Decimal("0")
+        self.calls = 0
+        self.aborted = False
+        self.reason = ""
+        self.last_input = None
+        self.last_output = None
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.response_models = set()
+
+    def disarm(self) -> None:
+        self.cap = None
+        self.aborted = False
+        self.reason = ""
+
+    def snapshot(self) -> dict:
+        return {
+            "cap_usd": None if self.cap is None else format(self.cap, "f"),
+            "spent_usd": format(self.spent, "f"),
+            "calls": self.calls,
+            "aborted": self.aborted,
+            "reason": self.reason,
+            "input_tokens": self.input_tokens,
+            "output_tokens": self.output_tokens,
+            "response_model_ids": sorted(self.response_models),
+        }
+
+    def allow(self) -> None:
+        if self.cap is None:
+            return
+        estimate = self._estimate()
+        if self.spent + estimate > self.cap:
+            self.aborted = True
+            self.reason = (
+                f"next call estimate ${format(estimate, 'f')} would take "
+                f"${format(self.spent, 'f')} over the ${format(self.cap, 'f')} cap"
+            )
+            raise GroqSpendCapExceeded(self.reason)
+
+    def record(self, input_tokens: int, output_tokens: int, response_model: str | None) -> None:
+        if self.cap is None:
+            return
+        from app.benchmarks.pricing import model_cost_usd
+
+        raw = model_cost_usd("groq:benchmark", input_tokens, output_tokens)
+        if raw is None:
+            self.aborted = True
+            self.reason = "Groq price table missing after a call; refusing further calls"
+            raise GroqSpendCapExceeded(self.reason)
+        self.spent += Decimal(raw)
+        self.calls += 1
+        self.last_input = input_tokens
+        self.last_output = output_tokens
+        self.input_tokens += input_tokens
+        self.output_tokens += output_tokens
+        if response_model:
+            self.response_models.add(response_model)
+
+    def _estimate(self) -> Decimal:
+        from app.benchmarks.pricing import model_cost_usd
+
+        if self.last_input is None:
+            inn, out = _ASSUMED_INPUT_TOKENS, _ASSUMED_OUTPUT_TOKENS
+        else:
+            inn = max(self.last_input, 1) * 2
+            out = max(self.last_output, 1) * 2
+        raw = model_cost_usd("groq:benchmark", inn, out)
+        if raw is None:
+            self.aborted = True
+            self.reason = (
+                "GROQ_INPUT_USD_PER_MTOK or GROQ_OUTPUT_USD_PER_MTOK is missing; "
+                "refusing the call"
+            )
+            raise GroqSpendCapExceeded(self.reason)
+        return Decimal(raw)
+
+
+GROQ_SPEND = GroqSpendGuard()
 
 
 @dataclass
@@ -126,6 +258,12 @@ class GroqModel:
         self._client = client
         self.name = f"groq:{model}"
 
+    def _post(self, payload: dict, headers: dict) -> httpx.Response:
+        if self._client is not None:
+            return self._client.post(GROQ_CHAT_URL, json=payload, headers=headers, timeout=30)
+        with httpx.Client(timeout=30) as client:
+            return client.post(GROQ_CHAT_URL, json=payload, headers=headers)
+
     def complete(self, messages: list[dict], tools: list[dict]) -> ModelReply:
         payload = {
             "model": self._model,
@@ -138,14 +276,18 @@ class GroqModel:
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
         }
-        try:
-            if self._client is not None:
-                response = self._client.post(GROQ_CHAT_URL, json=payload, headers=headers, timeout=30)
-            else:
-                with httpx.Client(timeout=30) as client:
-                    response = client.post(GROQ_CHAT_URL, json=payload, headers=headers)
-        except httpx.HTTPError as exc:
-            raise RuntimeError(f"Groq request failed: {type(exc).__name__}") from exc
+        GROQ_SPEND.allow()
+        attempt = 0
+        while True:
+            try:
+                response = self._post(payload, headers)
+            except httpx.HTTPError as exc:
+                raise RuntimeError(f"Groq request failed: {type(exc).__name__}") from exc
+            if response.status_code == 429 and attempt < _MAX_429_RETRIES:
+                _sleep(_retry_delay(response, attempt))
+                attempt += 1
+                continue
+            break
         if response.status_code >= 400:
             raise RuntimeError(f"Groq request failed with status {response.status_code}")
         data: Any = response.json()
@@ -155,6 +297,8 @@ class GroqModel:
             raise RuntimeError("Groq response had no choices")
         message = choices[0].get("message") or {}
         tool_calls = message.get("tool_calls") or []
+        tool_call = None
+        text = message.get("content") or ""
         if tool_calls:
             first = tool_calls[0]
             function = first.get("function") or {}
@@ -165,17 +309,21 @@ class GroqModel:
                 arguments = {}
             if not isinstance(arguments, dict):
                 arguments = {}
-            return ModelReply(
-                text=message.get("content"),
-                tool_call={"name": str(function.get("name", "")), "arguments": arguments},
-                input_tokens=int(usage.get("prompt_tokens") or 0),
-                output_tokens=int(usage.get("completion_tokens") or 0),
-            )
-        return ModelReply(
-            text=message.get("content") or "",
+            tool_call = {"name": str(function.get("name", "")), "arguments": arguments}
+            text = message.get("content")
+        reply = ModelReply(
+            text=text,
+            tool_call=tool_call,
             input_tokens=int(usage.get("prompt_tokens") or 0),
             output_tokens=int(usage.get("completion_tokens") or 0),
         )
+        observed = data.get("model")
+        GROQ_SPEND.record(
+            reply.input_tokens,
+            reply.output_tokens,
+            observed if isinstance(observed, str) else None,
+        )
+        return reply
 
 
 def model_identity() -> str:
