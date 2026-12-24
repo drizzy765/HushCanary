@@ -13,15 +13,24 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app import db
+from app import config, db
 from app.errors import AppError
 from app.web.common import render
 from app.web.routes import router as web_router
 
 
+def prepare_runtime() -> None:
+    """Open the database and, on the demo host, recreate the judge bounty."""
+    db.init_db()
+    if config.is_demo():
+        from app.web.judge import seed_judge_demo
+
+        seed_judge_demo()
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    db.init_db()
+    prepare_runtime()
     yield
 
 
@@ -56,4 +65,5 @@ async def app_error_handler(request: Request, exc: AppError):
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "stage": "phase1"}
+    stage = "demo" if config.is_demo() else "phase1"
+    return {"status": "ok", "stage": stage}

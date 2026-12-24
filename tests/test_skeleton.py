@@ -89,17 +89,11 @@ class TestRuleFrozen(unittest.TestCase):
 
 class TestStubsStayStubs(unittest.TestCase):
     def test_every_remaining_feature_module_is_a_stub(self):
-        from app.agents import external_agent, mcp_server
         from app.payouts import near
 
-        calls = [
-            lambda: external_agent.connect("https://example.invalid"),
-            lambda: mcp_server.connect("srv"),
-            lambda: near.pay({"result": "CONFIRMED"}, finder_account="finder.near"),
-        ]
-        for call in calls:
-            with self.assertRaises(NotImplementedError):
-                call()
+        # External-agent and MCP toy connectors are built. NEAR payout stays a stub.
+        with self.assertRaises(NotImplementedError):
+            near.pay({"result": "CONFIRMED"}, finder_account="finder.near")
 
     def test_payout_rails(self):
         from app.payouts import mock, near
@@ -136,8 +130,13 @@ class TestEnvAndGitignore(unittest.TestCase):
                 "GROQ_MODEL=",
                 "GROQ_INPUT_USD_PER_MTOK=",
                 "GROQ_OUTPUT_USD_PER_MTOK=",
+                "DEEPSEEK_API_KEY=",
+                "DEEPSEEK_MODEL=",
+                "DEEPSEEK_INPUT_USD_PER_MTOK=",
+                "DEEPSEEK_OUTPUT_USD_PER_MTOK=",
                 "PAYOUT_RAIL=",
                 "APP_ENV=",
+                "DEMO_TRUST_PROXY=",
                 "NEAR_INTENTS_AGENT_API_KEY=",
                 "NEAR_INTENTS_AGENT_API_URL=",
                 "NEAR_OWNER_ACCOUNT_ID=",

@@ -1,0 +1,21 @@
+# Free Render web service. The filesystem is ephemeral, and the process
+# re-seeds the judge bounty on startup. Do not attach persistent storage.
+services:
+  - type: web
+    name: hushcanary
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: demo
+      - key: PAYOUT_RAIL
+        value: mock
+      - key: PRACTICE_AGENT_MODEL
+        value: offline
+      - key: MAGIC_LINK_DEV_OUTBOX
+        value: "0"
+      - key: DEMO_TRUST_PROXY
+        value: "1"
+      - key: SESSION_SECRET
+        generateValue: true

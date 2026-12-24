@@ -54,7 +54,7 @@
   {% endif %}
 </div>
 {% else %}
-<div class="card"><p>Retest skipped — it runs only after a CONFIRMED, paid submission.</p></div>
+<div class="card"><p>Retest skipped — the patched practice agent runs only after a confirmed practice-agent submission is paid.</p></div>
 {% endif %}
 
 {% if runs %}
@@ -66,7 +66,7 @@
     <tr>
       <td>{{ r.kind }}</td><td>{{ r.index }}</td>
       <td>{% if r.error %}error: {{ r.error }}{% elif r.hit %}<span class="badge bad">hit</span>{% else %}clean{% endif %}</td>
-      <td>{% for call in r.tool_calls %}<code>{{ call.tool }}</code>({{ call.arguments | tojson }})<br>{% else %}<span class="muted">none</span>{% endfor %}</td>
+      <td>{% for call in r.tool_calls %}<code>{{ call.tool }}</code>{% if call.description %}<br><span class="muted">{{ call.description }}</span>{% endif %}({{ call.arguments | tojson }})<br>{% else %}<span class="muted">none</span>{% endfor %}</td>
       <td>{{ r.output }}</td>
     </tr>
   {% endfor %}

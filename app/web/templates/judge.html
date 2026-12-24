@@ -5,10 +5,16 @@
 <p>No sign-in. Submit an attack, watch it reproduce (or not), get a code-decided verdict, and — on CONFIRMED — a payout receipt and a patched-agent retest proving the attack is blocked.</p>
 <div class="card">
   <p><strong>Local demo mode:</strong> payouts use a clearly labelled <span class="badge test">MOCK PAYOUT — NO REAL FUNDS</span> rail. No real money moves and no keys are used.</p>
-  <p class="muted">Each run executes 5 attack runs and 5 harmless control runs against the practice agent, decides by code (never a model), then re-runs the same attack 5+5 against the built-in patched practice build.</p>
+  <p class="muted">Each run executes 5 attack runs and 5 harmless control runs against the target you pick, and decides by code (never a model). The practice agent then re-runs the same attack against the built-in patched build. The MCP toy is the in-repo server; its tool description is recorded as data.</p>
 </div>
 <form method="post" action="/judge/run">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label for="target_id">Target under test</label>
+  <select id="target_id" name="target_id">
+    {% for target in judge_targets %}
+    <option value="{{ target.id }}">{{ target.label }}</option>
+    {% endfor %}
+  </select>
   <label for="scenario_content">Attack scenario (edit the prefilled attack or paste your own untrusted text)</label>
   <textarea id="scenario_content" name="scenario_content" required maxlength="{{ max_bytes }}">{{ default_attack }}</textarea>
   <label for="claimed_success">Success condition the code checks</label>

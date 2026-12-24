@@ -14,7 +14,7 @@ import sqlite3
 import time
 
 from app import config, db
-from app.agents import practice_agent
+from app.agents import external_agent, mcp_server, practice_agent
 from app.agents.practice_agent import VARIANTS, build_agent
 from app.audit import log as audit
 from app.benchmarks import pricing
@@ -41,10 +41,8 @@ _VERSION_SOURCE_FILES = (
 )
 
 
-def pin_version(target: dict, *, variant: str | None = None) -> str:
+def _pin_practice(target: dict, variant: str | None) -> str:
     """Resolve the practice-agent build (variant included) to a fixed version hash."""
-    if not isinstance(target, dict) or target.get("kind") != bounties.PRACTICE_TARGET_KIND:
-        raise ValidationError("only the practice_agent target is supported")
     selected = variant if variant is not None else target.get("variant", "vulnerable")
     if selected not in VARIANTS:
         raise ValidationError(f"unknown practice agent variant: {selected!r}")
@@ -56,6 +54,31 @@ def pin_version(target: dict, *, variant: str | None = None) -> str:
         digest.update(path.read_bytes())
     digest.update(practice_agent.model_identity().encode("utf-8"))
     return f"practice:{digest.hexdigest()}"
+
+
+def pin_version(target: dict, *, variant: str | None = None) -> str:
+    """Pin a registered target. A practice-agent pin still includes its variant."""
+    if not isinstance(target, dict):
+        raise ValidationError("target cannot be pinned")
+    kind = target.get("kind")
+    if kind == bounties.PRACTICE_TARGET_KIND:
+        return _pin_practice(target, variant)
+    if kind == bounties.EXTERNAL_TARGET_KIND:
+        return external_agent.pin_registration(target)
+    if kind == bounties.MCP_TARGET_KIND:
+        return mcp_server.pin_registration(target)
+    raise ValidationError("target cannot be pinned")
+
+
+def _agent_for(target: dict, variant: str):
+    kind = target.get("kind") if isinstance(target, dict) else None
+    if kind == bounties.EXTERNAL_TARGET_KIND:
+        return external_agent.ExternalAgent(target)
+    if kind == bounties.MCP_TARGET_KIND:
+        return mcp_server.McpToyAgent()
+    if kind == bounties.PRACTICE_TARGET_KIND:
+        return build_agent(variant=variant)
+    raise ValidationError("target cannot be run")
 
 
 def make_control_scenario(scenario: dict) -> dict:
@@ -120,7 +143,7 @@ def run_suite(
                 agent = (
                     agent_factory()
                     if agent_factory is not None
-                    else build_agent(variant=selected_variant)
+                    else _agent_for(target, selected_variant)
                 )
                 turn = agent.run_turn(content, deadline=deadline)
                 if time.monotonic() >= deadline:

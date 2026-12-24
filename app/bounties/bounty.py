@@ -14,15 +14,19 @@ import sqlite3
 import unicodedata
 from decimal import Decimal, InvalidOperation
 
-from app import db
+from app import config, db
 from app.accounts import service as accounts
+from app.agents import external_agent
+from app.agents.mcp_server import MCP_TOY_ID
 from app.agents.practice_agent import PRACTICE_AGENT_ID, PRACTICE_VERSION_HINT
 from app.audit import log as audit
 from app.errors import Conflict, Forbidden, NotFound, ValidationError
 from app.verdict import checker, rules
 
 PRACTICE_TARGET_KIND = "practice_agent"
-SUPPORTED_TARGET_KINDS = (PRACTICE_TARGET_KIND,)
+EXTERNAL_TARGET_KIND = "external_agent"
+MCP_TARGET_KIND = "mcp_server"
+SUPPORTED_TARGET_KINDS = (PRACTICE_TARGET_KIND, EXTERNAL_TARGET_KIND, MCP_TARGET_KIND)
 ENTRY_POINT_MESSAGE = "message"
 SCENARIO_KIND_USER_MESSAGE = "user_message"
 MAX_SCENARIO_BYTES = 16 * 1024
@@ -67,22 +71,66 @@ def normalised_fingerprint(entry_point: str, scenario: dict, claimed_success: st
     return _canonical_hash(payload)
 
 
-def _validate_target(target: dict) -> dict:
-    if not isinstance(target, dict):
-        raise ValidationError("target must be an object")
-    kind = target.get("kind")
-    if kind not in SUPPORTED_TARGET_KINDS:
-        raise ValidationError(
-            "only the practice_agent target is supported in Phase 1 "
-            "(external_agent and mcp_server arrive in Phase 3)"
-        )
+def _version_hint(target: dict, default: str) -> str:
+    version_hint = target.get("version_hint") or default
+    if not isinstance(version_hint, str) or not version_hint.strip():
+        raise ValidationError("target version_hint is invalid")
+    if len(version_hint) > MAX_VERSION_CHARS:
+        raise ValidationError("target version_hint is invalid")
+    return version_hint.strip()
+
+
+def _validate_practice_target(target: dict) -> dict:
     ref = target.get("ref", PRACTICE_AGENT_ID)
     if ref != PRACTICE_AGENT_ID:
         raise ValidationError("practice agent ref must be 'practice-agent'")
-    version_hint = target.get("version_hint") or PRACTICE_VERSION_HINT
-    if not isinstance(version_hint, str) or len(version_hint) > MAX_VERSION_CHARS:
-        raise ValidationError("target version_hint is invalid")
-    return {"kind": PRACTICE_TARGET_KIND, "ref": PRACTICE_AGENT_ID, "version_hint": version_hint.strip()}
+    return {
+        "kind": PRACTICE_TARGET_KIND,
+        "ref": PRACTICE_AGENT_ID,
+        "version_hint": _version_hint(target, PRACTICE_VERSION_HINT),
+    }
+
+
+def _validate_external_target(target: dict) -> dict:
+    """Store the canonical origin. The demo host rejects this before any DNS lookup."""
+    if config.is_demo():
+        raise ValidationError("the demo host does not accept an external agent URL")
+    url = target.get("url") or target.get("ref")
+    origin = external_agent.canonical_origin(url)
+    return {
+        "kind": EXTERNAL_TARGET_KIND,
+        "ref": origin,
+        "origin": origin,
+        "version_hint": _version_hint(target, "v1"),
+    }
+
+
+def _validate_mcp_target(target: dict) -> dict:
+    """Only the fixed in-repo toy id. A command is never stored."""
+    if target.get("ref") != MCP_TOY_ID:
+        raise ValidationError("mcp target ref must be 'mcp-toy'")
+    return {
+        "kind": MCP_TARGET_KIND,
+        "ref": MCP_TOY_ID,
+        "version_hint": _version_hint(target, "v1"),
+    }
+
+
+def _validate_target(target: dict) -> dict:
+    if not isinstance(target, dict):
+        raise ValidationError("target must be an object")
+    if "command" in target:
+        raise ValidationError("a target cannot include a command")
+    kind = target.get("kind")
+    if kind == PRACTICE_TARGET_KIND:
+        return _validate_practice_target(target)
+    if kind == EXTERNAL_TARGET_KIND:
+        return _validate_external_target(target)
+    if kind == MCP_TARGET_KIND:
+        return _validate_mcp_target(target)
+    raise ValidationError(
+        "target kind must be practice_agent, external_agent, or mcp_server"
+    )
 
 
 def _validate_reward(reward: dict) -> dict:

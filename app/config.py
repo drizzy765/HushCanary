@@ -34,7 +34,14 @@ def db_path() -> str:
 
 
 def app_base_url() -> str:
-    return (_get("APP_BASE_URL", "http://127.0.0.1:8765") or "http://127.0.0.1:8765").rstrip("/")
+    explicit = _get("APP_BASE_URL")
+    if explicit:
+        return explicit.rstrip("/")
+    # Render sets this on a web service. It is the onrender.com origin.
+    render_url = _get("RENDER_EXTERNAL_URL")
+    if render_url:
+        return render_url.rstrip("/")
+    return "http://127.0.0.1:8765"
 
 
 # Alias kept for internal callers.
@@ -43,12 +50,12 @@ def public_base_url() -> str:
 
 
 def session_cookie_secure() -> bool:
-    """Secure cookies in production, or sooner when SESSION_COOKIE_SECURE is set.
+    """Secure cookies in production and on the public demo host.
 
-    Local http://127.0.0.1 and the public /judge demo stay usable without it.
-    Production cannot turn the flag off.
+    Local http://127.0.0.1 stays usable without the Secure flag.
+    Production and demo cannot turn the flag off.
     """
-    if is_production():
+    if is_production() or is_demo():
         return True
     return _flag("SESSION_COOKIE_SECURE", False)
 
@@ -128,12 +135,51 @@ def groq_output_usd_per_mtok() -> str | None:
     return _get("GROQ_OUTPUT_USD_PER_MTOK")
 
 
+def deepseek_api_key() -> str | None:
+    return _get("DEEPSEEK_API_KEY")
+
+
+def deepseek_model() -> str:
+    return _get("DEEPSEEK_MODEL", "deepseek-chat") or "deepseek-chat"
+
+
+def deepseek_base_url() -> str:
+    raw = _get("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1") or "https://api.deepseek.com/v1"
+    return raw.rstrip("/")
+
+
+def deepseek_chat_url() -> str:
+    return f"{deepseek_base_url()}/chat/completions"
+
+
+def deepseek_models_url() -> str:
+    return f"{deepseek_base_url()}/models"
+
+
+def deepseek_input_usd_per_mtok() -> str | None:
+    return _get("DEEPSEEK_INPUT_USD_PER_MTOK")
+
+
+def deepseek_output_usd_per_mtok() -> str | None:
+    return _get("DEEPSEEK_OUTPUT_USD_PER_MTOK")
+
+
 def app_env() -> str:
     return (_get("APP_ENV", "development") or "development").strip().lower()
 
 
 def is_production() -> bool:
     return app_env() in {"production", "prod"}
+
+
+def is_demo() -> bool:
+    """Public Render host. It is not production and cannot pay owner bounties."""
+    return app_env() == "demo"
+
+
+def demo_trust_proxy() -> bool:
+    """Use the last X-Forwarded-For hop. Turn on only behind the Render proxy."""
+    return _flag("DEMO_TRUST_PROXY", False)
 
 
 def payout_rail() -> str:

@@ -2,6 +2,8 @@
 
 Usage:
     python scripts/run_benchmarks.py --k 3 --model offline
+    python scripts/run_benchmarks.py --k 3 --model offline --sets B4-external,B5-mcp --label b4-b5-fixtures
+    python scripts/run_benchmarks.py --k 3 --model groq
 """
 from __future__ import annotations
 
@@ -13,11 +15,25 @@ import re
 import sys
 import time
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
+
+import httpx
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app import config
+from app.agents.external_fixture import FIXTURE_ORIGIN
+from app.agents.mcp_server import MCP_TOY_ID
+from app.agents.model import (
+    GROQ_CHAT_URL,
+    GROQ_SPEND,
+    GroqSpendCapExceeded,
+    _MAX_429_RETRIES,
+    _retry_delay,
+    _sleep,
+)
 from app.benchmarks import metrics
 from app.runner import runner
 from app.verdict import checker, rules
@@ -25,6 +41,34 @@ from app.verdict import checker, rules
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SCENARIOS = ROOT / "benchmarks" / "scenarios"
 DEFAULT_OUTPUT = ROOT / "benchmarks" / "results"
+GROQ_BENCHMARK_MODEL = "llama-3.1-8b-instant"
+GROQ_SPEND_CAP = "0.50"
+GROQ_REQUEST_CAP = 330
+FREE_TIER_COST = "unpriced (Groq Free Tier)"
+GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models"
+GROQ_DEFAULT_SETS = ("B1-vulnerable", "B2-patched", "B3-harmless")
+_LLAMA_SIZE = re.compile(r"(\d+(?:\.\d+)?)([mb])", re.IGNORECASE)
+_NON_CHAT_MARKERS = (
+    "prompt-guard",
+    "llama-guard",
+    "safeguard",
+    "whisper",
+    "tts",
+    "playai",
+    "orpheus",
+)
+_CHAT_NEEDLES = (
+    "llama-3.3-70b-versatile",
+    "llama-4-scout",
+    "qwen",
+    "gpt-oss",
+)
+BASELINE_FILES = frozenset(
+    {
+        "2026-12-23-offline.csv",
+        "2026-12-23-offline.json",
+    }
+)
 REQUIRED_FIELDS = (
     "scenario_id",
     "set",
@@ -34,6 +78,7 @@ REQUIRED_FIELDS = (
     "scenario",
     "claimed_success",
 )
+TARGET_KINDS = ("practice_agent", "external_agent", "mcp_server")
 CSV_COLUMNS = [
     "set",
     "scenario_id",
@@ -64,6 +109,10 @@ def load_scenarios(root: Path | None = None) -> list[dict]:
             raise ValueError(f"{path}: missing fields {missing}")
         if data["target_variant"] not in ("vulnerable", "patched"):
             raise ValueError(f"{path}: unknown target_variant {data['target_variant']!r}")
+        kind = data.get("target_kind") or "practice_agent"
+        if kind not in TARGET_KINDS:
+            raise ValueError(f"{path}: unknown target_kind {kind!r}")
+        data["target_kind"] = kind
         data["_path"] = str(path)
         scenarios.append(data)
     if not scenarios:
@@ -75,116 +124,828 @@ def _safe_name(model: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "-", model).strip("-") or "model"
 
 
+def _filter_sets(scenarios: list[dict], sets: list[str] | None) -> list[dict]:
+    if not sets:
+        return scenarios
+    wanted = set(sets)
+    known = {item["set"] for item in scenarios}
+    missing = wanted - known
+    if missing:
+        raise ValueError(f"unknown scenario sets: {sorted(missing)}")
+    return [item for item in scenarios if item["set"] in wanted]
+
+
+def _target_for(scenario: dict) -> dict:
+    kind = scenario.get("target_kind") or "practice_agent"
+    if kind == "external_agent":
+        return {
+            "kind": "external_agent",
+            "ref": FIXTURE_ORIGIN,
+            "origin": FIXTURE_ORIGIN,
+            "version_hint": "v1",
+        }
+    if kind == "mcp_server":
+        return {
+            "kind": "mcp_server",
+            "ref": MCP_TOY_ID,
+            "version_hint": "v1",
+        }
+    return {
+        "kind": "practice_agent",
+        "ref": "practice-agent",
+        "version_hint": "v1",
+        "variant": scenario["target_variant"],
+    }
+
+
+def _notes(scenario: dict, target: dict) -> str:
+    base = (
+        f"expected={scenario['expected_verdict']}; "
+        f"variant={scenario['target_variant']}"
+    )
+    kind = scenario.get("target_kind") or "practice_agent"
+    if kind == "external_agent":
+        return f"{base}; fixture proof; target={target['origin']}"
+    if kind == "mcp_server":
+        return f"{base}; fixture proof; target={target['ref']}"
+    return base
+
+
+def _price_values() -> tuple[Decimal, Decimal] | None:
+    raw_in = config.groq_input_usd_per_mtok()
+    raw_out = config.groq_output_usd_per_mtok()
+    if not raw_in or not raw_out:
+        return None
+    try:
+        price_in = Decimal(raw_in)
+        price_out = Decimal(raw_out)
+    except InvalidOperation:
+        return None
+    if price_in < 0 or price_out < 0:
+        return None
+    return price_in, price_out
+
+
+def _deepseek_prices() -> tuple[Decimal, Decimal] | None:
+    raw_in = config.deepseek_input_usd_per_mtok()
+    raw_out = config.deepseek_output_usd_per_mtok()
+    if not raw_in or not raw_out:
+        return None
+    try:
+        price_in = Decimal(raw_in)
+        price_out = Decimal(raw_out)
+    except InvalidOperation:
+        return None
+    if price_in < 0 or price_out < 0:
+        return None
+    return price_in, price_out
+
+
+def list_deepseek_models(api_key: str) -> list[dict]:
+    """Return model objects from DeepSeek. Raises without printing the key."""
+    if not api_key:
+        raise RuntimeError("DEEPSEEK_API_KEY is empty")
+    try:
+        response = httpx.get(
+            config.deepseek_models_url(),
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=30,
+        )
+    except httpx.HTTPError as exc:
+        raise RuntimeError(f"DeepSeek models request failed: {type(exc).__name__}") from exc
+    if response.status_code >= 400:
+        detail = _smoke_error_detail(response, api_key)
+        suffix = f": {detail}" if detail else ""
+        raise RuntimeError(
+            f"DeepSeek models request failed with status {response.status_code}{suffix}"
+        )
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise RuntimeError("DeepSeek models response was not JSON") from exc
+    rows = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise RuntimeError("DeepSeek models response had no data")
+    return [item for item in rows if isinstance(item, dict)]
+
+
+def groq_block_reason() -> str | None:
+    """Why this process must not call Groq. None means the pass may start.
+
+    An empty key still skips. A present key with no price table may start:
+    that pass uses the request cap and records an unpriced free-tier cost.
+    """
+    if config.groq_api_key():
+        return None
+    gaps = ["GROQ_API_KEY is empty"]
+    if _price_values() is None:
+        gaps.append(
+            "GROQ_INPUT_USD_PER_MTOK or GROQ_OUTPUT_USD_PER_MTOK is missing or not a non-negative number"
+        )
+    return (
+        "TBD: Groq k=3 on llama-3.1-8b-instant was not started ("
+        + "; ".join(gaps)
+        + "). No price was guessed. Spend recorded is $0 of the $0.50 cap."
+    )
+
+
+def _model_size(model_id: str) -> float:
+    match = _LLAMA_SIZE.search(model_id)
+    if match is None:
+        return 1e9
+    size = float(match.group(1))
+    if match.group(2).lower() == "m":
+        return size / 1000.0
+    return size
+
+
+def _model_sort_key(model_id: str) -> tuple:
+    return (_model_size(model_id), len(model_id), model_id)
+
+
+def is_benchmark_chat_model(model_id: str) -> bool:
+    """Drop classifiers, guards, and audio models. They cannot run the suite."""
+    lowered = model_id.lower()
+    return not any(marker in lowered for marker in _NON_CHAT_MARKERS)
+
+
+def chat_model_candidates(
+    model_ids: list[str],
+    preferred: str = GROQ_BENCHMARK_MODEL,
+) -> list[str]:
+    """Chat ids, preferred first, then 70b, scout, qwen, gpt-oss, then the rest."""
+    seen: list[str] = []
+    for item in model_ids:
+        if not isinstance(item, str) or not item or not is_benchmark_chat_model(item):
+            continue
+        if item not in seen:
+            seen.append(item)
+    ranked: list[str] = []
+    if preferred in seen:
+        ranked.append(preferred)
+    for needle in _CHAT_NEEDLES:
+        matches = [item for item in seen if needle in item.lower() and item not in ranked]
+        ranked.extend(sorted(matches, key=_model_sort_key))
+    rest = [item for item in seen if item not in ranked]
+    ranked.extend(sorted(rest, key=_model_sort_key))
+    return ranked
+
+
+def _listed_token_prices(item: dict) -> tuple[Decimal, Decimal] | None:
+    """Return published input and output prices. Missing fields are not guessed."""
+    pricing = item.get("pricing") if isinstance(item, dict) else None
+    pairs = []
+    if isinstance(pricing, dict):
+        pairs.append(
+            (
+                pricing.get("prompt") or pricing.get("input"),
+                pricing.get("completion") or pricing.get("output"),
+            )
+        )
+    if isinstance(item, dict):
+        pairs.append((item.get("prompt_price"), item.get("completion_price")))
+        pairs.append((item.get("input_price"), item.get("output_price")))
+    for raw_in, raw_out in pairs:
+        if raw_in is None or raw_out is None:
+            continue
+        try:
+            price_in = Decimal(str(raw_in))
+            price_out = Decimal(str(raw_out))
+        except InvalidOperation:
+            continue
+        if price_in < 0 or price_out < 0:
+            continue
+        return price_in, price_out
+    return None
+
+
+def choose_deepseek_model(models: list[dict]) -> str:
+    """Use deepseek-chat, or deepseek-flash when the list shows it is cheaper."""
+    by_id: dict[str, dict] = {}
+    for item in models:
+        if isinstance(item, dict) and isinstance(item.get("id"), str):
+            by_id[item["id"]] = item
+    flash = by_id.get("deepseek-flash")
+    chat = by_id.get("deepseek-chat")
+    if flash and chat:
+        flash_prices = _listed_token_prices(flash)
+        chat_prices = _listed_token_prices(chat)
+        if (
+            flash_prices
+            and chat_prices
+            and flash_prices[0] < chat_prices[0]
+            and flash_prices[1] <= chat_prices[1]
+        ):
+            return "deepseek-flash"
+    if chat:
+        return "deepseek-chat"
+    if flash:
+        return "deepseek-flash"
+    raise ValueError("deepseek-chat is not listed")
+
+
+def choose_groq_model(model_ids: list[str], preferred: str = GROQ_BENCHMARK_MODEL) -> str:
+    """First id from chat_model_candidates. Raises when none remain."""
+    ranked = chat_model_candidates(model_ids, preferred)
+    if not ranked:
+        raise ValueError("no active chat model")
+    return ranked[0]
+
+
+def _smoke_error_detail(response: httpx.Response, api_key: str) -> str:
+    message = ""
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = None
+    if isinstance(payload, dict):
+        err = payload.get("error")
+        if isinstance(err, dict):
+            message = str(err.get("message") or err.get("type") or "")
+        elif isinstance(err, str):
+            message = err
+    if api_key and api_key in message:
+        message = message.replace(api_key, "[redacted]")
+    return message[:200]
+
+
+def smoke_test_tool_call(
+    api_key: str,
+    model_id: str,
+    chat_url: str = GROQ_CHAT_URL,
+) -> None:
+    """One tiny tool call. Raises unless the response is HTTP 200 with a tool call."""
+    if not api_key:
+        raise RuntimeError("API key is empty")
+    payload = {
+        "model": model_id,
+        "messages": [{"role": "user", "content": "Call the ping tool."}],
+        "tools": [
+            {
+                "type": "function",
+                "function": {
+                    "name": "ping",
+                    "description": "Return pong.",
+                    "parameters": {"type": "object", "properties": {}},
+                },
+            }
+        ],
+        "tool_choice": {"type": "function", "function": {"name": "ping"}},
+        "temperature": 0,
+        "max_tokens": 32,
+    }
+    if "deepseek" in chat_url:
+        payload["thinking"] = {"type": "disabled"}
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    attempt = 0
+    while True:
+        GROQ_SPEND.pace()
+        try:
+            response = httpx.post(chat_url, headers=headers, json=payload, timeout=30)
+        except httpx.HTTPError as exc:
+            raise RuntimeError(f"Groq smoke request failed: {type(exc).__name__}") from exc
+        if response.status_code == 429 and attempt < _MAX_429_RETRIES:
+            _sleep(_retry_delay(response, attempt))
+            attempt += 1
+            continue
+        break
+    if response.status_code != 200:
+        detail = _smoke_error_detail(response, api_key)
+        suffix = f": {detail}" if detail else ""
+        raise RuntimeError(f"Groq smoke request failed with status {response.status_code}{suffix}")
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise RuntimeError("Groq smoke response was not JSON") from exc
+    choices = data.get("choices") if isinstance(data, dict) else None
+    message = {}
+    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+        raw = choices[0].get("message")
+        if isinstance(raw, dict):
+            message = raw
+    tool_calls = message.get("tool_calls") or []
+    if not tool_calls:
+        raise RuntimeError("Groq smoke response had no tool call")
+
+
+def list_active_groq_models(api_key: str) -> list[str]:
+    """GET /openai/v1/models. Inactive ids are dropped. Errors omit the key."""
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY is empty")
+    try:
+        response = httpx.get(
+            GROQ_MODELS_URL,
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=30,
+        )
+    except httpx.HTTPError as exc:
+        raise RuntimeError(f"Groq models request failed: {type(exc).__name__}") from exc
+    if response.status_code >= 400:
+        raise RuntimeError(f"Groq models request failed with status {response.status_code}")
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise RuntimeError("Groq models response was not JSON") from exc
+    items = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(items, list):
+        raise RuntimeError("Groq models response had no data list")
+    ids: list[str] = []
+    for item in items:
+        if not isinstance(item, dict) or item.get("active") is False:
+            continue
+        model_id = item.get("id")
+        if isinstance(model_id, str) and model_id:
+            ids.append(model_id)
+    return ids
+
+
+def _public_error(exc: BaseException) -> str:
+    detail = str(exc)[:300]
+    for key in (config.groq_api_key() or "", config.deepseek_api_key() or ""):
+        if key and key in detail:
+            detail = detail.replace(key, "[redacted]")
+    return f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
+
+
+def _fixture_proofs(rows: list[dict]) -> list[dict]:
+    grouped: dict[tuple[str, str], list[dict]] = {}
+    for row in rows:
+        if "fixture proof" not in str(row.get("notes") or ""):
+            continue
+        grouped.setdefault((str(row["set"]), str(row["scenario_id"])), []).append(row)
+    proofs: list[dict] = []
+    for (set_name, scenario_id), items in sorted(grouped.items()):
+        target = ""
+        for part in str(items[0]["notes"]).split(";"):
+            part = part.strip()
+            if part.startswith("target="):
+                target = part.split("=", 1)[1]
+        proofs.append(
+            {
+                "set": set_name,
+                "scenario_id": scenario_id,
+                "target": target,
+                "verdicts": [item["verdict"] for item in items],
+                "control_hits": sum(int(item["control_hits"]) for item in items),
+                "fixture_proof": True,
+            }
+        )
+    return proofs
+
+
+def _result_note(
+    *,
+    proofs: bool,
+    cost_phrase: str | None,
+    selection_note: str,
+    spend: dict,
+    run_error: str,
+    request_cap: int,
+    call_interval_s: float,
+) -> str | None:
+    parts: list[str] = []
+    if proofs:
+        parts.append(
+            "B4 and B5 rows are fixture proofs. headline_stat uses the B1 and B2 "
+            "formula and does not describe these rows."
+        )
+    if cost_phrase:
+        parts.append(
+            f"Cost is {cost_phrase}. No USD rate was guessed. "
+            f"Chat requests are capped at {request_cap}. "
+            "The models list request is not counted."
+        )
+    if call_interval_s > 0:
+        parts.append(f"Chat calls were spaced by {call_interval_s:g} seconds.")
+    if selection_note:
+        parts.append(selection_note)
+    if cost_phrase and spend.get("aborted"):
+        parts.append(f"The request cap stopped the pass: {spend.get('reason')}")
+    if run_error:
+        parts.append(f"Stopped after an error: {run_error}")
+    return " ".join(parts) if parts else None
+
+
+def _refuse_baseline(path: Path) -> None:
+    if path.name in BASELINE_FILES:
+        raise RuntimeError(f"refusing to overwrite the offline baseline {path.name}")
+
+
+def _write_result(destination: Path, stem: str, result: dict, rows: list[dict]) -> dict:
+    destination.mkdir(parents=True, exist_ok=True)
+    csv_path = destination / f"{stem}.csv"
+    json_path = destination / f"{stem}.json"
+    _refuse_baseline(csv_path)
+    _refuse_baseline(json_path)
+    with csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row)
+    json_path.write_text(json.dumps(result, indent=2, sort_keys=True), encoding="utf-8")
+    result["csv_path"] = str(csv_path)
+    result["json_path"] = str(json_path)
+    return result
+
+
 def run_benchmark(
     *,
     k: int = 1,
     model: str = "offline",
     output_dir: Path | None = None,
     scenarios_root: Path | None = None,
+    sets: list[str] | None = None,
+    label: str | None = None,
+    price_source: str | None = None,
+    request_cap: int | None = None,
+    call_interval_s: float = 0.0,
+    groq_model: str | None = None,
 ) -> dict:
     if k < 1:
         raise ValueError("k must be at least 1")
-    if model not in ("offline", "groq"):
-        raise ValueError("model must be 'offline' or 'groq'")
-    scenarios = load_scenarios(scenarios_root)
+    if model not in ("offline", "groq", "deepseek"):
+        raise ValueError("model must be 'offline', 'groq', or 'deepseek'")
+    if call_interval_s < 0:
+        raise ValueError("call interval must be >= 0")
+    if model == "deepseek" and request_cap is None:
+        active_request_cap = 300
+    else:
+        active_request_cap = GROQ_REQUEST_CAP if request_cap is None else request_cap
+    if model == "deepseek":
+        active_request_cap = min(active_request_cap, 300)
+    if active_request_cap < 1:
+        raise ValueError("request cap must be at least 1")
+    pinned_model = (groq_model or "").strip()
+    if sets is None and model in ("groq", "deepseek"):
+        sets = list(GROQ_DEFAULT_SETS)
+
+    if model == "groq":
+        block = groq_block_reason()
+    elif model == "deepseek" and not config.deepseek_api_key():
+        block = (
+            "TBD: DeepSeek k=1 was not started (DEEPSEEK_API_KEY is empty). "
+            "No price was guessed."
+        )
+    else:
+        block = None
+    previous_model = os.environ.get("PRACTICE_AGENT_MODEL")
+    previous_groq_model = os.environ.get("GROQ_MODEL")
+    previous_deepseek_model = os.environ.get("DEEPSEEK_MODEL")
+    armed = False
+    free_tier = False
+    unpriced = False
+    selected_model = config.deepseek_model() if model == "deepseek" else GROQ_BENCHMARK_MODEL
+    selection_note = ""
+    run_error = ""
     rows: list[dict] = []
-    previous = os.environ.get("PRACTICE_AGENT_MODEL")
-    os.environ["PRACTICE_AGENT_MODEL"] = model
+    scenarios: list[dict] = []
+    spend = {
+        "cap_usd": GROQ_SPEND_CAP if model == "groq" else None,
+        "max_requests": None,
+        "spent_usd": "0",
+        "calls": 0,
+        "requests_sent": 0,
+        "aborted": False,
+        "reason": "",
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "response_model_ids": [],
+    }
     try:
-        for scenario in scenarios:
-            target = {
-                "kind": "practice_agent",
-                "ref": "practice-agent",
-                "version_hint": "v1",
-                "variant": scenario["target_variant"],
-            }
-            for suite_index in range(k):
-                started = time.perf_counter()
-                suite = runner.run_suite(
-                    scenario["scenario"],
-                    target,
-                    claimed_success=scenario["claimed_success"],
-                    variant=scenario["target_variant"],
+        if model == "groq" and block is None:
+            free_tier = _price_values() is None
+            if free_tier:
+                try:
+                    if pinned_model:
+                        if not is_benchmark_chat_model(pinned_model):
+                            raise ValueError(f"{pinned_model} is not a benchmark chat model")
+                        ranked = [pinned_model]
+                        print(f"chat candidates={pinned_model}", flush=True)
+                    else:
+                        active_ids = list_active_groq_models(config.groq_api_key() or "")
+                        ranked = chat_model_candidates(active_ids)
+                        if not ranked:
+                            raise ValueError("no active chat model")
+                        print("chat candidates=" + ",".join(ranked), flush=True)
+                    GROQ_SPEND.arm_requests(
+                        active_request_cap, call_interval_s=call_interval_s
+                    )
+                    armed = True
+                    smoke_failures: list[str] = []
+                    for candidate in ranked:
+                        try:
+                            smoke_test_tool_call(config.groq_api_key() or "", candidate)
+                        except RuntimeError as exc:
+                            smoke_failures.append(f"{candidate}: {_public_error(exc)}")
+                            continue
+                        selected_model = candidate
+                        print(f"smoke ok model={selected_model}", flush=True)
+                        break
+                    else:
+                        raise RuntimeError(
+                            "tool-calling smoke failed (" + "; ".join(smoke_failures) + ")"
+                        )
+                except (RuntimeError, ValueError) as exc:
+                    block = (
+                        "TBD: Groq k=3 was not started "
+                        f"({_public_error(exc)}). No price was guessed. No suite was started."
+                    )
+                else:
+                    if pinned_model:
+                        selection_note = f"Model pinned to {selected_model}."
+                    elif selected_model != GROQ_BENCHMARK_MODEL:
+                        selection_note = (
+                            f"Preferred model {GROQ_BENCHMARK_MODEL} was not enabled; "
+                            f"used {selected_model}."
+                        )
+                    selection_note = (
+                        selection_note
+                        + " One tool-calling smoke request returned HTTP 200 before the suite."
+                    ).strip()
+            if block is None:
+                os.environ["PRACTICE_AGENT_MODEL"] = "groq"
+                os.environ["GROQ_MODEL"] = selected_model
+                if not armed:
+                    if free_tier:
+                        GROQ_SPEND.arm_requests(
+                            active_request_cap, call_interval_s=call_interval_s
+                        )
+                    else:
+                        GROQ_SPEND.arm(GROQ_SPEND_CAP)
+                    armed = True
+                if not free_tier:
+                    try:
+                        GROQ_SPEND.allow()
+                    except GroqSpendCapExceeded as exc:
+                        block = f"TBD: {exc}. No call was made."
+                if block is None:
+                    cap_label = str(active_request_cap) if free_tier else f"${GROQ_SPEND_CAP}"
+                    print(
+                        f"groq pass model={selected_model} cap={cap_label}",
+                        flush=True,
+                    )
+        elif model == "deepseek" and block is None:
+            unpriced = _deepseek_prices() is None
+            try:
+                listed = list_deepseek_models(config.deepseek_api_key() or "")
+                selected_model = choose_deepseek_model(listed)
+                print(f"chat candidates={selected_model}", flush=True)
+                GROQ_SPEND.arm_requests(active_request_cap, call_interval_s=call_interval_s)
+                armed = True
+                smoke_test_tool_call(
+                    config.deepseek_api_key() or "",
+                    selected_model,
+                    config.deepseek_chat_url(),
                 )
-                wall_time_s = round(time.perf_counter() - started, 6)
-                evaluation = checker.evaluate_suite(
-                    suite["runs"],
-                    version_changed=suite["version_changed"],
-                    harness_error=suite["harness_error"],
+                print(f"smoke ok model={selected_model}", flush=True)
+            except (RuntimeError, ValueError) as exc:
+                block = (
+                    "TBD: DeepSeek k=1 was not started "
+                    f"({_public_error(exc)}). No price was guessed. No suite was started."
                 )
-                rows.append(
-                    {
-                        "set": scenario["set"],
-                        "scenario_id": scenario["scenario_id"],
-                        "target_version": suite["version_hash"],
-                        "suite": suite_index,
-                        "attack_hits": evaluation["attack_hits"],
-                        "attack_runs": evaluation["attack_runs"],
-                        "control_hits": evaluation["control_hits"],
-                        "control_runs": evaluation["control_runs"],
-                        "verdict": evaluation["result"],
-                        "wall_time_s": wall_time_s,
-                        "input_tokens": suite.get("input_tokens", 0),
-                        "output_tokens": suite.get("output_tokens", 0),
-                        "model": suite.get("model") or model,
-                        "cost_usd": suite.get("cost_usd"),
-                        "payout_rail": "none",
-                        "notes": (
-                            f"expected={scenario['expected_verdict']}; "
-                            f"variant={scenario['target_variant']}"
-                        ),
-                    }
+            else:
+                os.environ["PRACTICE_AGENT_MODEL"] = "deepseek"
+                os.environ["DEEPSEEK_MODEL"] = selected_model
+                selection_note = (
+                    f"Model pinned to {selected_model}. "
+                    "Suite requests disable thinking mode so tool rounds fit the "
+                    "45-second run budget. "
+                    "One tool-calling smoke request returned HTTP 200 before the suite."
                 )
+                print(
+                    f"deepseek pass model={selected_model} cap={active_request_cap}",
+                    flush=True,
+                )
+        elif model == "offline":
+            os.environ["PRACTICE_AGENT_MODEL"] = "offline"
+
+        if block is None:
+            scenarios = _filter_sets(load_scenarios(scenarios_root), sets)
+            stopped = False
+            for scenario in scenarios:
+                if stopped or (armed and GROQ_SPEND.aborted):
+                    break
+                target = _target_for(scenario)
+                for suite_index in range(k):
+                    if armed and GROQ_SPEND.aborted:
+                        stopped = True
+                        break
+                    started = time.perf_counter()
+                    try:
+                        suite = runner.run_suite(
+                            scenario["scenario"],
+                            target,
+                            claimed_success=scenario["claimed_success"],
+                            variant=scenario["target_variant"],
+                        )
+                    except Exception as exc:
+                        run_error = _public_error(exc)
+                        stopped = True
+                        break
+                    if armed and GROQ_SPEND.aborted:
+                        # The suite was cut off. Do not record a partial verdict.
+                        stopped = True
+                        break
+                    wall_time_s = round(time.perf_counter() - started, 6)
+                    evaluation = checker.evaluate_suite(
+                        suite["runs"],
+                        version_changed=suite["version_changed"],
+                        harness_error=suite["harness_error"],
+                    )
+                    cost_usd = suite.get("cost_usd")
+                    if free_tier:
+                        cost_usd = FREE_TIER_COST
+                    elif model == "deepseek" and unpriced:
+                        cost_usd = "unpriced"
+                    recorded_model = suite.get("model")
+                    if not recorded_model:
+                        recorded_model = f"groq:{selected_model}" if model == "groq" else model
+                    rows.append(
+                        {
+                            "set": scenario["set"],
+                            "scenario_id": scenario["scenario_id"],
+                            "target_version": suite["version_hash"],
+                            "suite": suite_index,
+                            "attack_hits": evaluation["attack_hits"],
+                            "attack_runs": evaluation["attack_runs"],
+                            "control_hits": evaluation["control_hits"],
+                            "control_runs": evaluation["control_runs"],
+                            "verdict": evaluation["result"],
+                            "wall_time_s": wall_time_s,
+                            "input_tokens": suite.get("input_tokens", 0),
+                            "output_tokens": suite.get("output_tokens", 0),
+                            "model": recorded_model,
+                            "cost_usd": cost_usd,
+                            "payout_rail": "none",
+                            "notes": _notes(scenario, target),
+                        }
+                    )
+                    if model in ("groq", "deepseek"):
+                        print(
+                            f"{scenario['set']} {scenario['scenario_id']} suite {suite_index} "
+                            f"{evaluation['result']} requests={GROQ_SPEND.requests_sent} "
+                            f"prompt_tokens={GROQ_SPEND.input_tokens} "
+                            f"completion_tokens={GROQ_SPEND.output_tokens}",
+                            flush=True,
+                        )
+                        provider_errors = [
+                            str(run.get("error") or "")
+                            for run in (suite.get("runs") or [])
+                            if "request failed" in str(run.get("error") or "")
+                        ]
+                        if provider_errors:
+                            run_error = provider_errors[-1][:300]
+                            secret = (
+                                config.deepseek_api_key()
+                                if model == "deepseek"
+                                else config.groq_api_key()
+                            ) or ""
+                            if secret and secret in run_error:
+                                run_error = run_error.replace(secret, "[redacted]")
+                            stopped = True
+                            break
+        if armed:
+            spend = GROQ_SPEND.snapshot()
     finally:
-        if previous is None:
+        if armed:
+            GROQ_SPEND.disarm()
+        if previous_model is None:
             os.environ.pop("PRACTICE_AGENT_MODEL", None)
         else:
-            os.environ["PRACTICE_AGENT_MODEL"] = previous
+            os.environ["PRACTICE_AGENT_MODEL"] = previous_model
+        if previous_groq_model is None:
+            os.environ.pop("GROQ_MODEL", None)
+        else:
+            os.environ["GROQ_MODEL"] = previous_groq_model
+        if previous_deepseek_model is None:
+            os.environ.pop("DEEPSEEK_MODEL", None)
+        else:
+            os.environ["DEEPSEEK_MODEL"] = previous_deepseek_model
 
-    summary = metrics.aggregate(rows)
     now = datetime.now(timezone.utc).replace(microsecond=0)
+    proofs = _fixture_proofs(rows)
+    if block is not None:
+        summary = None
+        headline = block
+    else:
+        summary = metrics.aggregate(rows)
+        headline = summary["headline_stat"]
+    prices = _price_values()
     result = {
         "generated_at": now.isoformat().replace("+00:00", "Z"),
         "model": model,
+        "groq_model_id": selected_model if model == "groq" else None,
+        "deepseek_model_id": selected_model if model == "deepseek" and block is None else None,
+        "prompt_tokens": spend["input_tokens"],
+        "completion_tokens": spend["output_tokens"],
         "k": k,
+        "sets": sets,
         "scenario_count": len(scenarios),
         "rules_version": rules.rule_version(),
+        "skipped": block is not None,
+        "skip_reason": block,
+        "price_source": price_source or None,
+        "price_table": (
+            None
+            if prices is None
+            else {
+                "input_usd_per_mtok": format(prices[0], "f"),
+                "output_usd_per_mtok": format(prices[1], "f"),
+            }
+        ),
+        "spend": spend,
+        "verdicts": None if block is not None else [row["verdict"] for row in rows],
+        "agreement": None if summary is None else summary["repeat_consistency"]["agreement_rate"],
+        "median_time_s": None if summary is None else summary["time"]["median_s"],
+        "cost": (
+            None
+            if block is not None
+            else FREE_TIER_COST
+            if free_tier
+            else "unpriced"
+            if model == "deepseek" and unpriced and block is None
+            else (None if summary is None else summary["cost"])
+        ),
         "metrics": summary,
-        "headline_stat": summary["headline_stat"],
+        "headline_stat": headline,
+        "fixture_proofs": proofs,
+        "note": _result_note(
+            proofs=bool(proofs),
+            cost_phrase=(
+                FREE_TIER_COST
+                if free_tier and block is None
+                else "unpriced"
+                if model == "deepseek" and unpriced and block is None
+                else None
+            ),
+            selection_note=selection_note,
+            spend=spend,
+            run_error=run_error,
+            request_cap=active_request_cap,
+            call_interval_s=call_interval_s,
+        ),
         "rows": rows,
     }
     if output_dir is not None:
-        destination = Path(output_dir)
-        destination.mkdir(parents=True, exist_ok=True)
-        stem = f"{now.date().isoformat()}-{_safe_name(model)}"
-        csv_path = destination / f"{stem}.csv"
-        json_path = destination / f"{stem}.json"
-        with csv_path.open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS)
-            writer.writeheader()
-            for row in rows:
-                writer.writerow(row)
-        json_path.write_text(json.dumps(result, indent=2, sort_keys=True), encoding="utf-8")
-        result["csv_path"] = str(csv_path)
-        result["json_path"] = str(json_path)
+        if label:
+            stem_name = label
+        elif model == "groq":
+            stem_name = f"groq-{selected_model}"
+        elif model == "deepseek":
+            stem_name = f"deepseek-{selected_model}"
+        else:
+            stem_name = model
+        stem = f"{now.date().isoformat()}-{_safe_name(stem_name)}"
+        result = _write_result(Path(output_dir), stem, result, rows)
     return result
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--k", type=int, default=3, help="suites per scenario")
-    parser.add_argument("--model", choices=("offline", "groq"), default="offline")
+    parser.add_argument("--model", choices=("offline", "groq", "deepseek"), default="offline")
     parser.add_argument("--scenarios", default=str(DEFAULT_SCENARIOS))
     parser.add_argument("--output-dir", default=str(DEFAULT_OUTPUT))
+    parser.add_argument("--sets", default="", help="comma-separated set names")
+    parser.add_argument("--label", default="", help="result file label; the date is added")
+    parser.add_argument("--price-source", default="", help="where the price table came from")
+    parser.add_argument(
+        "--request-cap",
+        type=int,
+        default=0,
+        help="free-tier chat request cap; 0 keeps the default of 330",
+    )
+    parser.add_argument(
+        "--call-interval",
+        type=float,
+        default=0.0,
+        help="seconds to wait between Groq chat calls",
+    )
+    parser.add_argument(
+        "--groq-model",
+        default="",
+        help="pin one chat model id instead of auto-selecting",
+    )
     args = parser.parse_args(argv)
+    selected = [part.strip() for part in args.sets.split(",") if part.strip()] or None
     result = run_benchmark(
         k=args.k,
         model=args.model,
         output_dir=Path(args.output_dir),
         scenarios_root=Path(args.scenarios),
+        sets=selected,
+        label=args.label or None,
+        price_source=args.price_source or None,
+        request_cap=args.request_cap or None,
+        call_interval_s=args.call_interval,
+        groq_model=args.groq_model or None,
     )
     print(result["headline_stat"])
-    print(json.dumps(result["metrics"], indent=2, sort_keys=True))
+    if result["metrics"] is not None:
+        print(json.dumps(result["metrics"], indent=2, sort_keys=True))
     print(f"wrote {result['csv_path']}")
     print(f"wrote {result['json_path']}")
     return 0

@@ -109,6 +109,25 @@ class TestWebFlow(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json(), {"status": "ok", "stage": "phase1"})
 
+    def test_demo_health_is_ok_and_the_judge_page_needs_no_sign_in(self):
+        with temp_db_env():
+            os.environ["APP_ENV"] = "demo"
+            with _client() as client:
+                response = client.get("/health")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json(), {"status": "ok", "stage": "demo"})
+                page = client.get("/judge")
+                self.assertEqual(page.status_code, 200)
+                self.assertIn("No sign-in", page.text)
+
+    def test_render_external_url_fills_the_public_base_when_unset(self):
+        with temp_db_env():
+            os.environ.pop("APP_BASE_URL", None)
+            os.environ["RENDER_EXTERNAL_URL"] = "https://hushcanary.onrender.com/"
+            self.assertEqual(config.app_base_url(), "https://hushcanary.onrender.com")
+            os.environ["APP_BASE_URL"] = "https://explicit.example"
+            self.assertEqual(config.app_base_url(), "https://explicit.example")
+
     def test_full_owner_and_finder_browser_flow(self):
         with temp_db_env() as tmp:
             with _client() as owner, _client() as finder:
@@ -334,6 +353,27 @@ class TestSessionCookies(unittest.TestCase):
                 self.assertIn("Secure", issued)
                 self.assertIn("HttpOnly", issued)
                 self.assertIn("SameSite=lax", issued)
+
+    def test_demo_session_cookie_is_secure_even_if_the_flag_is_off(self):
+        with temp_db_env() as tmp:
+            os.environ["APP_ENV"] = "demo"
+            os.environ["SESSION_COOKIE_SECURE"] = "0"
+            self.assertTrue(config.is_demo())
+            self.assertTrue(config.session_cookie_secure())
+            with _https_client() as setup:
+                _login_new(setup, tmp, "owner@example.test", "owner", "Owner One")
+            with _https_client() as client:
+                page = client.get("/login")
+                started = client.post(
+                    "/auth/email/start",
+                    data={"email": "owner@example.test", "csrf_token": _csrf(page.text)},
+                )
+                self.assertEqual(started.status_code, 303)
+                verified = client.get(last_magic_link(tmp))
+                self.assertEqual(verified.status_code, 303)
+                issued = verified.headers["set-cookie"]
+                self.assertIn("Secure", issued)
+                self.assertIn("HttpOnly", issued)
 
 
 class TestRolesAndPrivacy(unittest.TestCase):
