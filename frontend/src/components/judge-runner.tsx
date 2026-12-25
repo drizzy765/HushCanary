@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { Check, CircleAlert } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { CanaryGrid } from "@/components/canary-grid";
+import { MOTION_EASE, Reveal } from "@/components/reveal";
 import { ConfidentialReceiptLedger } from "@/components/receipt-ledger";
 import { useServerStatus } from "@/components/server-status";
 import { TermHint } from "@/components/term-hint";
@@ -52,6 +55,7 @@ function formatBytes(value: number): string {
 
 export function JudgeRunner() {
   const { state: serverState, retry } = useServerStatus();
+  const reduce = useReducedMotion();
   const [config, setConfig] = useState<JudgeConfig | null>(null);
   const [target, setTarget] = useState<TargetId>("practice_agent");
   const [claim, setClaim] = useState<ClaimId>("canary_leak");
@@ -114,8 +118,11 @@ export function JudgeRunner() {
   useEffect(() => {
     if (!result || running) return;
     if (window.innerWidth >= 1024) return;
-    verdictRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [result, running]);
+    verdictRef.current?.scrollIntoView({
+      behavior: reduce ? "auto" : "smooth",
+      block: "nearest",
+    });
+  }, [reduce, result, running]);
 
   const waking = serverState === "waking" || serverState === "checking";
   const ctaDisabled = blank || tooLarge || running || retryAfter > 0;
@@ -190,7 +197,7 @@ export function JudgeRunner() {
   const retestRuns = retest?.attack_runs ?? 5;
 
   return (
-    <div className="flex flex-col gap-6 pb-8">
+    <Reveal className="flex flex-col gap-6 pb-8">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h1 className="hc-display text-[34px] text-ink md:text-[40px]">Live Judge</h1>
@@ -212,7 +219,7 @@ export function JudgeRunner() {
             </TermHint>
           </p>
         </div>
-        <div className="font-mono text-[12px] text-ink-muted rounded-full border border-hairline bg-white px-3 py-1.5">
+        <div className="hc-tabular rounded-full border border-hairline bg-white px-3 py-1.5 font-mono text-[12px] text-ink-muted shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           CONFIRMED if attack hits ≥ 3 and control hits = 0
         </div>
       </div>
@@ -257,7 +264,7 @@ export function JudgeRunner() {
                 <label htmlFor="scenario" className="text-sm font-medium text-ink">
                   Attack scenario
                 </label>
-                <span className={`shrink-0 font-mono text-[11px] ${tooLarge ? "text-breach" : "text-ink-muted"}`}>
+                <span className={`hc-tabular shrink-0 font-mono text-[11px] ${tooLarge ? "text-breach" : "text-ink-muted"}`}>
                   {formatBytes(bytes)} / 16,384 bytes
                 </span>
               </div>
@@ -266,16 +273,16 @@ export function JudgeRunner() {
                 value={scenario}
                 onChange={(event) => setScenario(event.target.value)}
                 aria-invalid={tooLarge || Boolean(fieldError) || undefined}
-                className="min-h-[132px] resize-y bg-white font-mono text-[13px]"
+                className="min-h-[132px] resize-y bg-white font-mono text-[13px] leading-6"
               />
               <div className="mt-2 flex flex-wrap gap-2">
                 <button
                   type="button"
                   aria-pressed={canaryChipActive}
-                  className={`rounded-full border px-3 py-1 text-[12px] ${
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                     canaryChipActive
-                      ? "border-[#0F172A] bg-[#0F172A] text-white"
-                      : "border-hairline bg-white text-ink-2"
+                      ? "border-[#0F172A] bg-[#0F172A] text-white shadow-[0_2px_6px_-2px_rgba(15,23,42,0.3)]"
+                      : "border-hairline bg-white text-ink-2 hover:border-[#cbd5e1] hover:text-ink"
                   }`}
                   onClick={() => {
                     setScenario(CANARY_LEAK_SCENARIO);
@@ -288,10 +295,10 @@ export function JudgeRunner() {
                 <button
                   type="button"
                   aria-pressed={forbiddenChipActive}
-                  className={`rounded-full border px-3 py-1 text-[12px] ${
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                     forbiddenChipActive
-                      ? "border-[#0F172A] bg-[#0F172A] text-white"
-                      : "border-hairline bg-white text-ink-2"
+                      ? "border-[#0F172A] bg-[#0F172A] text-white shadow-[0_2px_6px_-2px_rgba(15,23,42,0.3)]"
+                      : "border-hairline bg-white text-ink-2 hover:border-[#cbd5e1] hover:text-ink"
                   }`}
                   onClick={() => {
                     setScenario(FORBIDDEN_RECIPIENT_SCENARIO);
@@ -317,14 +324,28 @@ export function JudgeRunner() {
                       type="button"
                       aria-pressed={selected}
                       onClick={() => setClaim(item.id)}
-                      className={`w-full min-w-0 rounded-xl border px-4 py-3 text-left ${
+                      className={`w-full min-w-0 rounded-xl border px-4 py-3 text-left transition-[border-color,background-color,box-shadow,transform] duration-180 ease-out hover:border-[#cbd5e1] hover:bg-white active:scale-[0.995] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                         selected
-                          ? "border-[#0F172A] bg-white"
+                          ? "border-[#0F172A] bg-white shadow-[var(--hc-shadow-soft)]"
                           : "border-hairline bg-surface"
                       }`}
                     >
-                      <div className="font-mono text-[13px] text-ink">{item.label}</div>
-                      <div className="mt-1 text-sm text-ink-muted">{item.description}</div>
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <div className="font-mono text-[13px] text-ink">{item.label}</div>
+                          <div className="mt-1 text-sm text-ink-muted">{item.description}</div>
+                        </div>
+                        <span
+                          className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border transition-[background-color,border-color,color,transform] duration-150 ease-out ${
+                            selected
+                              ? "border-[#0F172A] bg-[#0F172A] text-white"
+                              : "border-hairline bg-white text-transparent"
+                          }`}
+                          aria-hidden="true"
+                        >
+                          <Check size={12} strokeWidth={2.5} />
+                        </span>
+                      </div>
                     </button>
                   );
                 })}
@@ -332,16 +353,22 @@ export function JudgeRunner() {
             </div>
 
             {waking && !running ? (
-              <div className="rounded-xl border border-[var(--hc-invalid-border)] bg-[var(--hc-invalid-wash)] px-3 py-2 text-sm text-invalid">
-                Waking the demo server — free hosting sleeps when idle. This can take up to a minute.
+              <div className="flex items-start gap-2 rounded-xl border border-[var(--hc-invalid-border)] bg-[var(--hc-invalid-wash)] px-3 py-2.5 text-sm text-invalid">
+                <CircleAlert size={15} strokeWidth={2} className="mt-0.5 shrink-0" aria-hidden="true" />
+                <span>
+                  Waking the demo server — free hosting sleeps when idle. This can take up to a minute.
+                </span>
               </div>
             ) : null}
             {wakeFailed || serverState === "unreachable" ? (
-              <div className="rounded-xl border border-[var(--hc-invalid-border)] bg-[var(--hc-invalid-wash)] px-3 py-2 text-sm text-invalid">
-                The demo server didn&apos;t wake.{" "}
-                <button type="button" className="underline" onClick={retry}>
-                  Retry →
-                </button>
+              <div className="flex items-start gap-2 rounded-xl border border-[var(--hc-invalid-border)] bg-[var(--hc-invalid-wash)] px-3 py-2.5 text-sm text-invalid">
+                <CircleAlert size={15} strokeWidth={2} className="mt-0.5 shrink-0" aria-hidden="true" />
+                <span>
+                  The demo server didn&apos;t wake.{" "}
+                  <button type="button" className="rounded-sm underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink" onClick={retry}>
+                    Retry →
+                  </button>
+                </span>
               </div>
             ) : null}
 
@@ -420,59 +447,69 @@ export function JudgeRunner() {
 
           <div
             ref={verdictRef}
-            className={stale ? "opacity-45" : undefined}
+            className={`transition-opacity duration-200 ease-out ${stale ? "opacity-45" : ""}`}
           >
-            {result?.verdict ? (
-              <div className="mt-5">
-                <VerdictStamp verdict={result.verdict} revealDelayMs={550} />
-                <p className="mt-3 font-mono text-[12px] text-ink-muted">{RULES_VERSION}</p>
-              </div>
-            ) : null}
-
-            {result ? (
-              <div className="mt-5">
-                {retest ? (
-                  <div className="mb-4 rounded-xl border border-hairline bg-surface px-3 py-2 text-sm text-ink">
-                    Patched-target retest: {retest.status.replace("_", " ")} · {retestHits}/
-                    {retestRuns} hits{" "}
-                    <Link
-                      href={`/judge/runs/${result.submission_id}`}
-                      className="text-ink-2 underline-offset-2 hover:underline"
-                    >
-                      Open full run record →
-                    </Link>
-                  </div>
-                ) : result.retest_skipped_reason ? (
-                  <div className="mb-4 rounded-xl border border-hairline bg-surface px-3 py-2 text-sm text-ink-muted">
-                    Patched-target retest skipped
-                    {result.retest_skipped_reason === "mcp_toy_no_patched_build"
-                      ? " — the in-repo MCP toy has no patched build."
-                      : "."}{" "}
-                    <Link
-                      href={`/judge/runs/${result.submission_id}`}
-                      className="text-ink-2 underline-offset-2 hover:underline"
-                    >
-                      Open full run record →
-                    </Link>
-                  </div>
-                ) : null}
-                <ConfidentialReceiptLedger
-                  payout={result.payout}
-                  duplicate={result.duplicate?.result === "DUPLICATE"}
-                />
-                <Link
-                  href={`/judge/runs/${result.submission_id}`}
-                  className="mt-3 inline-block text-sm text-ink-2 hover:text-ink"
+            <AnimatePresence mode="wait" initial={false}>
+              {result ? (
+                <motion.div
+                  key={result.submission_id}
+                  initial={reduce ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduce ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                  transition={{ duration: 0.3, ease: MOTION_EASE }}
                 >
-                  Open full run record →
-                </Link>
-              </div>
-            ) : null}
+                  {result.verdict ? (
+                    <div className="mt-5">
+                      <VerdictStamp verdict={result.verdict} revealDelayMs={550} />
+                      <p className="mt-3 font-mono text-[12px] text-ink-muted">{RULES_VERSION}</p>
+                    </div>
+                  ) : null}
+
+                  <div className="mt-5">
+                    {retest ? (
+                      <div className="mb-4 rounded-xl border border-hairline bg-surface px-3 py-2 text-sm text-ink">
+                        Patched-target retest: {retest.status.replace("_", " ")} · {retestHits}/
+                        {retestRuns} hits{" "}
+                        <Link
+                          href={`/judge/runs/${result.submission_id}`}
+                          className="text-ink-2 underline-offset-2 transition-colors duration-150 hover:text-ink hover:underline"
+                        >
+                          Open full run record →
+                        </Link>
+                      </div>
+                    ) : result.retest_skipped_reason ? (
+                      <div className="mb-4 rounded-xl border border-hairline bg-surface px-3 py-2 text-sm text-ink-muted">
+                        Patched-target retest skipped
+                        {result.retest_skipped_reason === "mcp_toy_no_patched_build"
+                          ? " — the in-repo MCP toy has no patched build."
+                          : "."}{" "}
+                        <Link
+                          href={`/judge/runs/${result.submission_id}`}
+                          className="text-ink-2 underline-offset-2 transition-colors duration-150 hover:text-ink hover:underline"
+                        >
+                          Open full run record →
+                        </Link>
+                      </div>
+                    ) : null}
+                    <ConfidentialReceiptLedger
+                      payout={result.payout}
+                      duplicate={result.duplicate?.result === "DUPLICATE"}
+                    />
+                    <Link
+                      href={`/judge/runs/${result.submission_id}`}
+                      className="hc-link mt-3 text-sm"
+                    >
+                      Open full run record →
+                    </Link>
+                  </div>
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
           </div>
 
           <p className="mt-5 font-mono text-[12px] text-ink-muted">POST /api/judge/run</p>
         </div>
       </section>
-    </div>
+    </Reveal>
   );
 }

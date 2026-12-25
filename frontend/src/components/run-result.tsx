@@ -7,6 +7,7 @@ import { PageTop } from "@/components/app-shell";
 import { CanaryGrid } from "@/components/canary-grid";
 import { CopyButton, EvidenceTraceAccordion } from "@/components/evidence-trace";
 import { ConfidentialReceiptLedger } from "@/components/receipt-ledger";
+import { Reveal } from "@/components/reveal";
 import { RetestCard } from "@/components/retest-card";
 import { useServerStatus } from "@/components/server-status";
 import { VerdictStamp } from "@/components/verdict-stamp";
@@ -81,7 +82,7 @@ export function RunResult({ submissionId }: { submissionId: string }) {
   }
 
   return (
-    <div className="flex flex-col gap-8 pb-8">
+    <Reveal className="flex flex-col gap-8 pb-8">
       <PageTop eyebrow="Live run result" />
       <h1 className="hc-display text-[34px] md:text-[40px]">Judge run result</h1>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -90,7 +91,7 @@ export function RunResult({ submissionId }: { submissionId: string }) {
           <CopyButton value={result.submission_id} />
           <Badge variant="outline">{result.target.label}</Badge>
         </div>
-        <Link href="/judge" className="text-sm text-ink-2 hover:text-ink">
+        <Link href="/judge" className="hc-link text-sm">
           Run another attack →
         </Link>
       </div>
@@ -111,7 +112,7 @@ export function RunResult({ submissionId }: { submissionId: string }) {
       </section>
 
       <Collapsible defaultOpen className="hc-card p-6">
-        <CollapsibleTrigger className="flex w-full items-center justify-between text-left">
+        <CollapsibleTrigger className="flex min-h-10 w-full items-center justify-between rounded-lg text-left transition-colors duration-150 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
           <h2 className="text-[28px]">Submitted scenario</h2>
           <span className="font-mono text-[12px] text-ink-muted">toggle</span>
         </CollapsibleTrigger>
@@ -119,7 +120,7 @@ export function RunResult({ submissionId }: { submissionId: string }) {
           <pre className="hc-evidence mt-4 whitespace-pre-wrap p-4 font-mono text-[13px] text-ink">
             {result.submission.scenario.content}
           </pre>
-          <div className="mt-3 flex min-w-0 flex-wrap gap-4 font-mono text-[12px] text-ink-muted">
+          <div className="hc-tabular mt-3 flex min-w-0 flex-wrap gap-4 font-mono text-[12px] text-ink-muted">
             <span>claimed_success {result.submission.claimed_success}</span>
             <span className="min-w-0 break-all">
               scenario_hash {result.submission.scenario_hash}
@@ -139,13 +140,13 @@ export function RunResult({ submissionId }: { submissionId: string }) {
         <Link href="/judge" className="hc-btn hc-btn-secondary px-4">
           Run another attack →
         </Link>
-        <Link href="/benchmarks" className="text-sm text-ink-2 hover:text-ink">
+        <Link href="/benchmarks" className="hc-link text-sm">
           See benchmark proof →
         </Link>
-        <a href={GITHUB_URL} className="text-sm text-ink-2 hover:text-ink">
+        <a href={GITHUB_URL} className="hc-link text-sm">
           View source on GitHub →
         </a>
       </div>
-    </div>
+    </Reveal>
   );
 }
