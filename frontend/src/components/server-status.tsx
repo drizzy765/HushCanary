@@ -88,13 +88,13 @@ export function ServerWakePill({ compact = false }: { compact?: boolean }) {
       : state === "waking" || state === "checking"
         ? compact
           ? "waking"
-          : "Demo server: waking…"
+          : "Demo server: waking"
         : compact
           ? "offline"
           : "Demo server: unreachable";
 
   return (
-    <div className="wake-pill flex items-center gap-2 font-mono text-[11px] text-[#C5CEDD]" data-state={state}>
+    <div className="wake-pill flex items-center gap-2 whitespace-nowrap rounded-full border border-hairline bg-white px-2.5 py-1 text-[12px] text-ink-2" data-state={state}>
       <span className="dot" aria-hidden="true" />
       <span className="label">{label}</span>
       {state === "unreachable" ? (
