@@ -23,18 +23,13 @@ import type { JudgeRunResponse } from "@/lib/types";
 
 export function RunResult({ submissionId }: { submissionId: string }) {
   const { state } = useServerStatus();
-  const [loadedId, setLoadedId] = useState(submissionId);
-  const [result, setResult] = useState<JudgeRunResponse | null>(() => readCachedRun(submissionId));
+  const [result, setResult] = useState<JudgeRunResponse | null>(null);
   const [error, setError] = useState<"404" | "load" | null>(null);
-
-  if (loadedId !== submissionId) {
-    setLoadedId(submissionId);
-    setResult(readCachedRun(submissionId));
-    setError(null);
-  }
 
   useEffect(() => {
     const cached = readCachedRun(submissionId);
+    setResult(cached);
+    setError(null);
     void fetchRun(submissionId)
       .then((data) => {
         setResult(data);

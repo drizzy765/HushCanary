@@ -81,6 +81,14 @@ body {
   letter-spacing: -0.03em;
 }
 
+/* Keep the unprefixed property: the CSS pipeline can drop it from tokens.css. */
+.hc-nav {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px) saturate(1.2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  border-bottom: 1px solid var(--hairline);
+}
+
 .hc-stat {
   font-weight: 600;
   line-height: 1;

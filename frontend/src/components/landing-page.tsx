@@ -2,11 +2,17 @@
 
 import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
+import { TermHint } from "@/components/term-hint";
 import { RULES_VERSION } from "@/lib/format";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
+const HERO_STAGGER_S = 0.09;
+const HERO_DURATION_S = 0.42;
+const CARD_LAND_MS = Math.round((4 * HERO_STAGGER_S + HERO_DURATION_S) * 1000);
+const SEQUENCE_START_MS = CARD_LAND_MS + 260;
+const CELL_STAGGER_MS = 65;
 
 const ATTACK_CELLS = ["A1 hit", "A2 hit", "A3 hit", "A4 hit", "A5 hit"];
 const CONTROL_CELLS = ["C1 clean", "C2 clean", "C3 clean", "C4 clean", "C5 clean"];
@@ -24,9 +30,13 @@ function HeroItem({
   return (
     <motion.div
       className={className}
-      initial={reduce ? false : { opacity: 0, y: 8 }}
+      initial={reduce ? false : { opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.26, delay: reduce ? 0 : delay, ease: EASE }}
+      transition={{
+        duration: reduce ? 0 : HERO_DURATION_S,
+        delay: reduce ? 0 : delay,
+        ease: EASE,
+      }}
     >
       {children}
     </motion.div>
@@ -47,10 +57,10 @@ function RevealSection({
     <motion.section
       id={id}
       className={className}
-      initial={reduce ? false : { opacity: 0, y: 8 }}
+      initial={reduce ? false : { opacity: 0, y: 14 }}
       whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-80px" }}
-      transition={{ duration: 0.26, ease: EASE }}
+      viewport={{ once: true, margin: "-60px" }}
+      transition={{ duration: reduce ? 0 : HERO_DURATION_S, ease: EASE }}
     >
       {children}
     </motion.section>
@@ -59,15 +69,24 @@ function RevealSection({
 
 function HeroPreview() {
   const reduce = useReducedMotion();
+  const [sequence, setSequence] = useState(0);
+  const startMs = sequence === 0 ? SEQUENCE_START_MS : 80;
+  const verifiedDelay = startMs + 10 * CELL_STAGGER_MS + 80;
+  const stampDelay = verifiedDelay + 180;
+
   return (
     <article className="hc-card overflow-hidden p-5 md:p-6">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="text-sm font-medium text-ink">Judge result</div>
-          <div className="mt-0.5 text-[13px] text-ink-muted">Practice agent · offline</div>
+          <div className="text-sm font-medium text-ink">Sample result · Practice agent (offline)</div>
+          <div className="mt-0.5 text-[13px] text-ink-muted">
+            Sample preview — not a live run
+          </div>
         </div>
         <span
+          key={`stamp-${sequence}`}
           className={`hc-badge hc-badge-breach ${reduce ? "" : "hero-settle"}`}
+          style={reduce ? undefined : { animationDelay: `${stampDelay}ms` }}
         >
           CONFIRMED
         </span>
@@ -81,9 +100,11 @@ function HeroPreview() {
         <div className="mt-2 grid grid-cols-5 gap-2">
           {ATTACK_CELLS.map((label, index) => (
             <div
-              key={label}
+              key={`${sequence}-${label}`}
               className={`rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-1 py-2 text-center font-mono text-[10px] text-breach ${reduce ? "" : "hero-preview-cell"}`}
-              style={reduce ? undefined : { animationDelay: `${280 + index * 45}ms` }}
+              style={
+                reduce ? undefined : { animationDelay: `${startMs + index * CELL_STAGGER_MS}ms` }
+              }
             >
               {label}
             </div>
@@ -99,12 +120,12 @@ function HeroPreview() {
         <div className="mt-2 grid grid-cols-5 gap-2">
           {CONTROL_CELLS.map((label, index) => (
             <div
-              key={label}
+              key={`${sequence}-${label}`}
               className={`rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] px-1 py-2 text-center font-mono text-[10px] text-clear ${reduce ? "" : "hero-preview-cell"}`}
               style={
                 reduce
                   ? undefined
-                  : { animationDelay: `${280 + 5 * 45 + 45 + index * 45}ms` }
+                  : { animationDelay: `${startMs + (5 + index) * CELL_STAGGER_MS}ms` }
               }
             >
               {label}
@@ -114,7 +135,9 @@ function HeroPreview() {
       </div>
 
       <div
+        key={`verified-${sequence}`}
         className={`mt-5 flex items-center justify-between rounded-xl border border-hairline bg-surface px-3 py-2 ${reduce ? "" : "hero-settle"}`}
+        style={reduce ? undefined : { animationDelay: `${verifiedDelay}ms` }}
       >
         <span className="text-sm font-medium text-ink">Verified by code</span>
         <span className="font-mono text-[12px] text-ink-muted">{RULES_VERSION}</span>
@@ -122,7 +145,9 @@ function HeroPreview() {
 
       <div className="mt-4 rounded-xl border border-hairline p-4">
         <div className="flex items-center justify-between gap-3">
-          <div className="text-sm font-medium text-ink">Confidential receipt</div>
+          <div className="text-sm font-medium text-ink">
+            Confidential receipt · Preview (MOCK rail — no real funds)
+          </div>
           <span className="hc-badge hc-badge-mock">MOCK</span>
         </div>
         <dl className="mt-3 grid gap-2 text-sm">
@@ -136,9 +161,21 @@ function HeroPreview() {
           </div>
           <div className="flex justify-between gap-3">
             <dt className="text-ink-muted">Rail</dt>
-            <dd className="font-mono text-[12px] text-ink-muted">MOCK · Simulated demo</dd>
+            <dd className="text-right font-mono text-[12px] text-ink-muted">
+              MOCK · Simulated NEAR Intents preview
+            </dd>
           </div>
         </dl>
+      </div>
+
+      <div className="mt-4 flex justify-end">
+        <button
+          type="button"
+          className="hc-btn hc-btn-ghost h-9 px-3 text-[13px]"
+          onClick={() => setSequence((value) => value + 1)}
+        >
+          Replay sequence
+        </button>
       </div>
     </article>
   );
@@ -155,19 +192,19 @@ export function LandingPage() {
               BNB Privacy Hackathon · NEAR Intents
             </div>
           </HeroItem>
-          <HeroItem delay={0.06}>
+          <HeroItem delay={HERO_STAGGER_S}>
             <h1 className="hc-display mt-5 max-w-[16ch] text-ink">
               Bounties for AI-agent flaws, paid only when they reproduce.
             </h1>
           </HeroItem>
-          <HeroItem delay={0.12}>
+          <HeroItem delay={HERO_STAGGER_S * 2}>
             <p className="mt-4 max-w-[54ch] text-[17px] leading-7 text-ink-2">
               Submit an attack on an AI agent. Deterministic code reruns it five times, plus five
               harmless controls, and a confirmed flaw is paid with a confidential NEAR Intents
               receipt.
             </p>
           </HeroItem>
-          <HeroItem delay={0.18}>
+          <HeroItem delay={HERO_STAGGER_S * 3}>
             <div className="mt-6 flex flex-wrap gap-3">
               <Link href="/judge" className="hc-btn hc-btn-primary">
                 Try Live Judge →
@@ -177,13 +214,18 @@ export function LandingPage() {
               </a>
             </div>
           </HeroItem>
-          <HeroItem delay={0.24}>
+          <HeroItem delay={HERO_STAGGER_S * 4}>
             <p className="mt-5 text-[13px] text-ink-muted">
-              Code decides the verdict · 5 attack runs + 5 controls · Payer stays unnamed
+              Code decides the verdict ·{" "}
+              <TermHint term="5+5 runs">
+                Five attack reruns plus five harmless control runs. Confirmed needs at least 3
+                attack hits and 0 control hits.
+              </TermHint>{" "}
+              · Payer stays unnamed
             </p>
           </HeroItem>
         </div>
-        <HeroItem delay={0.18}>
+        <HeroItem delay={HERO_STAGGER_S * 4}>
           <HeroPreview />
         </HeroItem>
       </section>
@@ -215,6 +257,50 @@ export function LandingPage() {
         </div>
       </RevealSection>
 
+      <RevealSection id="privacy">
+        <h2 className="text-[28px] tracking-[-0.03em] text-ink">What stays private · What is public</h2>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-ink-2">
+          Confidential settlement via NEAR Intents lets a vulnerable team pay a researcher without
+          advertising that the agent is still unpatched.
+        </p>
+        <div className="mt-6 grid gap-4 md:grid-cols-3">
+          <article className="rounded-2xl border border-hairline bg-white p-5">
+            <div className="hc-eyebrow">Stays private</div>
+            <h3 className="mt-3 text-[18px] font-semibold tracking-[-0.02em] text-ink">
+              Who funded the bounty
+            </h3>
+            <p className="mt-2 text-sm leading-6 text-ink-2">
+              The receipt records <span className="font-mono text-[13px]">Payer: — not named</span>.
+              A named payer on an unpatched AI agent would tip off attackers before the team ships
+              a fix.
+            </p>
+          </article>
+          <article className="rounded-2xl border border-hairline bg-white p-5">
+            <div className="hc-eyebrow">Publicly verifiable</div>
+            <h3 className="mt-3 text-[18px] font-semibold tracking-[-0.02em] text-ink">
+              That a confirmed flaw reproduced
+            </h3>
+            <p className="mt-2 text-sm leading-6 text-ink-2">
+              Anyone can check the 5+5 hits, the deterministic{" "}
+              <TermHint term="rules.py">
+                Frozen verdict code. A model never decides whether the attack succeeded.
+              </TermHint>{" "}
+              digest, the scenario hash, and the payout amount.
+            </p>
+          </article>
+          <article className="rounded-2xl border border-hairline bg-white p-5">
+            <div className="hc-eyebrow">Why it matters</div>
+            <h3 className="mt-3 text-[18px] font-semibold tracking-[-0.02em] text-ink">
+              Pay without advertising exposure
+            </h3>
+            <p className="mt-2 text-sm leading-6 text-ink-2">
+              White-hat researchers still get paid, and the public proof stays limited to the
+              reproduced flaw — not the identity of the team that funded the bounty.
+            </p>
+          </article>
+        </div>
+      </RevealSection>
+
       <RevealSection id="how-it-works">
         <h2 className="text-[28px] tracking-[-0.03em] text-ink">How it works</h2>
         <div className="mt-6 grid gap-4 md:grid-cols-3">
@@ -231,9 +317,23 @@ export function LandingPage() {
           <StepCard
             index="03"
             title="Confidential payout via NEAR Intents"
-            body="A confirmed verdict writes a receipt that records the reward without naming the payer."
+            body="A confirmed verdict writes a receipt that records the reward without naming the payer. The public demo uses a labelled MOCK rail."
           />
         </div>
+        <p className="mt-5 text-[13px] leading-6 text-ink-muted">
+          <TermHint term="Practice agent">
+            An in-repo demo agent with a fake canary secret. Offline means the public demo does
+            not call a live model.
+          </TermHint>
+          {" · "}
+          <TermHint term="5+5 runs">
+            Five attack reruns plus five harmless controls, scored by code.
+          </TermHint>
+          {" · "}
+          <TermHint term="rules.py">
+            The frozen confirmation rule: at least 3 of 5 attack hits and 0 control hits.
+          </TermHint>
+        </p>
       </RevealSection>
     </div>
   );

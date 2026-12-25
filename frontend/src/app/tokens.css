@@ -12,6 +12,7 @@
   --hc-rail: #ffffff;
 
   --hc-hairline: #e2e8f0;
+  --hairline: var(--hc-hairline);
   --hc-hairline-strong: #eaecf0;
   --hc-border-width: 1px;
 
@@ -268,10 +269,15 @@ kbd,
   height: var(--hc-nav-height);
   display: flex;
   align-items: center;
-  background: rgba(255, 255, 255, 0.82);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border-bottom: 1px solid #eaecf0;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px) saturate(1.2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  border-bottom: 1px solid var(--hairline);
+}
+.hc-wing {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
 }
 .hc-nav-inner {
   width: min(100% - 32px, var(--hc-content-max));
@@ -529,10 +535,15 @@ kbd,
 .hc-threshold::before {
   content: "";
   position: absolute;
-  left: -4.5px;
+  left: -4px;
   top: -5px;
   bottom: -5px;
   border-left: 1px dashed var(--hc-text-muted);
+}
+.hc-threshold-label {
+  display: block;
+  width: 100%;
+  text-align: center;
 }
 
 @keyframes canary-cell-in {
@@ -548,6 +559,24 @@ kbd,
 .canary-grid[data-state="done"] .cell {
   animation: canary-cell-in var(--hc-dur-cell) var(--ease-out) both;
   animation-delay: calc(var(--j) * var(--hc-stagger-cell));
+}
+
+@keyframes canary-wait {
+  0%,
+  100% {
+    opacity: 0.45;
+    background-position: 0% 50%;
+  }
+  50% {
+    opacity: 1;
+    background-position: 100% 50%;
+  }
+}
+.canary-grid[data-state="running"] .cell {
+  background: linear-gradient(90deg, #ffffff 0%, #f1f5f9 45%, #ffffff 90%);
+  background-size: 200% 100%;
+  animation: canary-wait 1.15s var(--ease-out) infinite;
+  animation-delay: calc(var(--j) * 55ms);
 }
 
 @keyframes verdict-stamp {
@@ -674,13 +703,13 @@ mark.canary {
 
 .hero-preview-cell {
   opacity: 0;
-  transform: translateY(4px);
-  animation: canary-cell-in 180ms var(--ease-out) forwards;
+  transform: translateY(8px);
+  animation: canary-cell-in 260ms var(--ease-out) forwards;
 }
 .hero-settle {
   opacity: 0;
   transform: scale(0.96);
-  animation: verdict-stamp 160ms var(--ease-out) 780ms forwards;
+  animation: verdict-stamp 260ms var(--ease-out) forwards;
 }
 
 .segmented {
@@ -733,6 +762,21 @@ mark.canary {
   }
 }
 
+@media (max-width: 639px) {
+  .benchmark-matrix::after {
+    content: "";
+    pointer-events: none;
+    position: sticky;
+    right: 0;
+    top: 0;
+    float: right;
+    width: 28px;
+    height: 100%;
+    margin-left: -28px;
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0), #ffffff);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -742,6 +786,7 @@ mark.canary {
     transition-duration: 0.01ms !important;
   }
   .canary-grid[data-state="done"] .cell,
+  .canary-grid[data-state="running"] .cell,
   .hero-preview-cell,
   .hero-settle,
   .verdict-stamp[data-revealed="true"],

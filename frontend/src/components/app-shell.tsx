@@ -6,7 +6,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { HushWingMark } from "@/components/hush-wing-mark";
 import { ServerStatusProvider, ServerWakePill } from "@/components/server-status";
-import { GITHUB_URL } from "@/lib/format";
+import { GITHUB_BLOB, GITHUB_URL, RULES_VERSION } from "@/lib/format";
 
 const NAV = [
   { href: "/judge", label: "Live Judge", match: (path: string) => path.startsWith("/judge") },
@@ -17,7 +17,7 @@ const NAV = [
 function Brand() {
   return (
     <Link href="/" className="flex items-center gap-2.5 text-ink no-underline">
-      <HushWingMark size={26} />
+      <HushWingMark size={28} className="hc-wing shrink-0" />
       <span className="hc-brand text-[17px] font-semibold tracking-[-0.03em]">HushCanary</span>
     </Link>
   );
@@ -88,7 +88,15 @@ export function AppShell({ children }: { children: ReactNode }) {
         data-page={landing ? "landing" : "app"}
         data-surface={judge ? "judge" : "default"}
       >
-        <header className="hc-nav">
+        <header
+          className="hc-nav"
+          style={{
+            background: "rgba(255, 255, 255, 0.92)",
+            backdropFilter: "blur(12px) saturate(1.2)",
+            WebkitBackdropFilter: "blur(12px) saturate(1.2)",
+            borderBottom: "1px solid var(--hairline)",
+          }}
+        >
           <div className="hc-nav-inner">
             <Brand />
             <NavLinks pathname={pathname} />
@@ -158,7 +166,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 export function PageTop({
   eyebrow,
-  rules = "rules.py:11f1b0b8b9fd",
+  rules = RULES_VERSION,
 }: {
   eyebrow: string;
   rules?: string;
@@ -166,7 +174,14 @@ export function PageTop({
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
       <div className="hc-eyebrow">{eyebrow}</div>
-      <div className="font-mono text-[12px] text-ink-muted">{rules}</div>
+      <a
+        href={`${GITHUB_BLOB}/app/verdict/rules.py`}
+        target="_blank"
+        rel="noreferrer"
+        className="font-mono text-[12px] text-ink-muted hover:text-ink"
+      >
+        {rules}
+      </a>
     </div>
   );
 }

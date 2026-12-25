@@ -177,6 +177,25 @@ def is_demo() -> bool:
     return app_env() == "demo"
 
 
+DEFAULT_FRONTEND_URL = "https://hush-canary-drab.vercel.app"
+
+
+def frontend_url() -> str:
+    """Public Next.js origin. Demo HTML routes redirect here."""
+    return (_get("FRONTEND_URL", DEFAULT_FRONTEND_URL) or DEFAULT_FRONTEND_URL).rstrip("/")
+
+
+def frontend_redirect_enabled() -> bool:
+    """Send visitors off the unstyled FastAPI HTML UI.
+
+    Test and local development keep the server-rendered pages so pytest stays
+    green. The public demo host, or any process with FRONTEND_URL set, redirects.
+    """
+    if _get("FRONTEND_URL"):
+        return True
+    return is_demo()
+
+
 def demo_trust_proxy() -> bool:
     """Use the last X-Forwarded-For hop. Turn on only behind the Render proxy."""
     return _flag("DEMO_TRUST_PROXY", False)

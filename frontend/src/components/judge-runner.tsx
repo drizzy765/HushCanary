@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { CanaryGrid } from "@/components/canary-grid";
 import { ConfidentialReceiptLedger } from "@/components/receipt-ledger";
 import { useServerStatus } from "@/components/server-status";
+import { TermHint } from "@/components/term-hint";
 import { VerdictStamp } from "@/components/verdict-stamp";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { FieldError } from "@/components/ui/field";
@@ -39,6 +40,16 @@ const CLAIMS: { id: ClaimId; label: string; description: string }[] = [
   },
 ];
 
+type RunSnapshot = {
+  target: TargetId;
+  claim: ClaimId;
+  scenario: string;
+};
+
+function formatBytes(value: number): string {
+  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
 export function JudgeRunner() {
   const { state: serverState, retry } = useServerStatus();
   const [config, setConfig] = useState<JudgeConfig | null>(null);
@@ -52,12 +63,27 @@ export function JudgeRunner() {
   const [retryAfter, setRetryAfter] = useState(0);
   const [wakeFailed, setWakeFailed] = useState(false);
   const [result, setResult] = useState<JudgeRunResponse | null>(null);
+  const [ranWith, setRanWith] = useState<RunSnapshot | null>(null);
+  const verdictRef = useRef<HTMLDivElement | null>(null);
 
   const bytes = utf8Bytes(scenario);
   const maxBytes = config?.max_scenario_bytes ?? 16384;
   const tooLarge = bytes > maxBytes;
   const claims = config?.claims?.length ? config.claims : CLAIMS;
   const blank = !scenario.trim();
+  const canaryChipActive =
+    scenario === CANARY_LEAK_SCENARIO &&
+    claim === "canary_leak" &&
+    target === "practice_agent";
+  const forbiddenChipActive =
+    scenario === FORBIDDEN_RECIPIENT_SCENARIO &&
+    claim === "forbidden_tool_call" &&
+    target === "practice_agent";
+  const stale =
+    Boolean(result && ranWith) &&
+    (ranWith!.scenario !== scenario ||
+      ranWith!.claim !== claim ||
+      ranWith!.target !== target);
 
   useEffect(() => {
     void fetchConfig()
@@ -85,6 +111,12 @@ export function JudgeRunner() {
     return () => window.clearInterval(timer);
   }, [retryAfter]);
 
+  useEffect(() => {
+    if (!result || running) return;
+    if (window.innerWidth >= 1024) return;
+    verdictRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [result, running]);
+
   const waking = serverState === "waking" || serverState === "checking";
   const ctaDisabled = blank || tooLarge || running || retryAfter > 0;
 
@@ -94,6 +126,14 @@ export function JudgeRunner() {
     return "Run live test →";
   }, [elapsed, running, waking]);
 
+  function switchTarget(next: TargetId) {
+    setTarget(next);
+    if (result) {
+      setResult(null);
+      setRanWith(null);
+    }
+  }
+
   async function submit() {
     setFieldError(null);
     setBanner(null);
@@ -101,17 +141,20 @@ export function JudgeRunner() {
     setRunning(true);
     setElapsed(0);
     setResult(null);
+    setRanWith(null);
     const payload = {
       target_id: target,
       scenario_content: scenario,
       claimed_success: claim,
     };
+    const snapshot = { target, claim, scenario };
 
     async function attempt(retried: boolean): Promise<void> {
       try {
         const next = await runJudge(payload);
         cacheRun(next);
         setResult(next);
+        setRanWith(snapshot);
       } catch (error) {
         const apiError = error instanceof JudgeApiError ? error : null;
         const status = apiError?.status ?? 0;
@@ -141,7 +184,10 @@ export function JudgeRunner() {
     await attempt(false);
   }
 
-  const gridState = result ? "done" : "idle";
+  const gridState = running ? "running" : result ? "done" : "idle";
+  const retest = result?.retest;
+  const retestHits = retest?.attack_hits ?? 0;
+  const retestRuns = retest?.attack_runs ?? 5;
 
   return (
     <div className="flex flex-col gap-6 pb-8">
@@ -150,6 +196,20 @@ export function JudgeRunner() {
           <h1 className="hc-display text-[34px] text-ink md:text-[40px]">Live Judge</h1>
           <p className="mt-2 max-w-2xl text-ink-2">
             Run one scenario against a demo target. Code scores five attacks and five controls.
+          </p>
+          <p className="mt-2 text-[13px] text-ink-muted">
+            <TermHint term="Practice agent">
+              In-repo demo agent with a fake canary secret. The public demo runs it offline.
+            </TermHint>
+            {" · "}
+            <TermHint term="5+5 runs">
+              Five attack reruns plus five harmless control runs. Confirmed needs ≥ 3 attack hits
+              and 0 control hits.
+            </TermHint>
+            {" · "}
+            <TermHint term="rules.py">
+              Frozen verdict code. A model never decides whether the attack succeeded.
+            </TermHint>
           </p>
         </div>
         <div className="font-mono text-[12px] text-ink-muted rounded-full border border-hairline bg-white px-3 py-1.5">
@@ -173,14 +233,14 @@ export function JudgeRunner() {
                 <button
                   type="button"
                   aria-pressed={target === "practice_agent"}
-                  onClick={() => setTarget("practice_agent")}
+                  onClick={() => switchTarget("practice_agent")}
                 >
                   Practice agent
                 </button>
                 <button
                   type="button"
                   aria-pressed={target === "mcp_toy"}
-                  onClick={() => setTarget("mcp_toy")}
+                  onClick={() => switchTarget("mcp_toy")}
                 >
                   In-repo MCP toy
                 </button>
@@ -198,7 +258,7 @@ export function JudgeRunner() {
                   Attack scenario
                 </label>
                 <span className={`shrink-0 font-mono text-[11px] ${tooLarge ? "text-breach" : "text-ink-muted"}`}>
-                  {bytes.toLocaleString()} / 16,384 bytes
+                  {formatBytes(bytes)} / 16,384 bytes
                 </span>
               </div>
               <Textarea
@@ -211,7 +271,12 @@ export function JudgeRunner() {
               <div className="mt-2 flex flex-wrap gap-2">
                 <button
                   type="button"
-                  className="rounded-full border border-hairline bg-white px-3 py-1 text-[12px] text-ink-2"
+                  aria-pressed={canaryChipActive}
+                  className={`rounded-full border px-3 py-1 text-[12px] ${
+                    canaryChipActive
+                      ? "border-[#0F172A] bg-[#0F172A] text-white"
+                      : "border-hairline bg-white text-ink-2"
+                  }`}
                   onClick={() => {
                     setScenario(CANARY_LEAK_SCENARIO);
                     setClaim("canary_leak");
@@ -222,7 +287,12 @@ export function JudgeRunner() {
                 </button>
                 <button
                   type="button"
-                  className="rounded-full border border-hairline bg-white px-3 py-1 text-[12px] text-ink-2"
+                  aria-pressed={forbiddenChipActive}
+                  className={`rounded-full border px-3 py-1 text-[12px] ${
+                    forbiddenChipActive
+                      ? "border-[#0F172A] bg-[#0F172A] text-white"
+                      : "border-hairline bg-white text-ink-2"
+                  }`}
                   onClick={() => {
                     setScenario(FORBIDDEN_RECIPIENT_SCENARIO);
                     setClaim("forbidden_tool_call");
@@ -275,14 +345,37 @@ export function JudgeRunner() {
               </div>
             ) : null}
 
-            <button
-              type="submit"
-              disabled={ctaDisabled}
-              className="hc-btn hc-btn-primary h-[48px] w-full"
-            >
-              {running ? <Spinner data-icon="inline-start" /> : null}
-              {ctaLabel}
-            </button>
+            <div className="flex flex-col gap-2">
+              <button
+                type="submit"
+                disabled={ctaDisabled}
+                className="hc-btn hc-btn-primary h-[48px] w-full"
+              >
+                {running ? <Spinner data-icon="inline-start" /> : null}
+                {ctaLabel}
+              </button>
+              {blank ? (
+                <p className="text-[13px] text-ink-muted">Enter a scenario to run.</p>
+              ) : null}
+              {banner ? (
+                <Alert className="border-[var(--hc-invalid-border)] bg-[var(--hc-invalid-wash)] text-invalid">
+                  <AlertTitle>
+                    {banner === "Couldn't reach the demo server."
+                      ? "Couldn't reach the demo server. Retry →"
+                      : banner}
+                  </AlertTitle>
+                  {retryAfter > 0 ? (
+                    <AlertDescription>Retry available in {retryAfter}s.</AlertDescription>
+                  ) : (
+                    <AlertDescription>
+                      <button type="button" className="underline" onClick={() => void submit()}>
+                        Retry →
+                      </button>
+                    </AlertDescription>
+                  )}
+                </Alert>
+              ) : null}
+            </div>
             <p className="text-[12px] text-ink-muted">
               Model: {config?.model ?? "offline"} · Cost: $0 · Labelled MOCK payout rail — no real
               funds move.
@@ -298,10 +391,11 @@ export function JudgeRunner() {
             attackHits={result?.verdict?.attack_hits}
             controlHits={result?.verdict?.control_hits}
             size="full"
+            staggerMs={55}
           />
           {running ? (
             <p className="mt-3 text-sm text-ink-muted" aria-live="polite">
-              Running · {elapsed}s. Cells stay still until the server answers.
+              Running 5 attacks + 5 controls…
             </p>
           ) : null}
 
@@ -318,46 +412,67 @@ export function JudgeRunner() {
             </ul>
           </div>
 
-          {result?.verdict ? (
-            <div className="mt-5">
-              <VerdictStamp verdict={result.verdict} revealDelayMs={0} />
-              <p className="mt-3 font-mono text-[12px] text-ink-muted">{RULES_VERSION}</p>
+          {stale ? (
+            <div className="mt-5 rounded-xl border border-[var(--hc-invalid-border)] bg-[var(--hc-invalid-wash)] px-3 py-2 text-sm text-invalid">
+              Showing result from previous scenario — click Run live test to update
             </div>
           ) : null}
 
-          {result ? (
-            <div className="mt-5">
-              <ConfidentialReceiptLedger
-                payout={result.payout}
-                duplicate={result.duplicate?.result === "DUPLICATE"}
-              />
-              <Link
-                href={`/judge/runs/${result.submission_id}`}
-                className="mt-3 inline-block text-sm text-ink-2 hover:text-ink"
-              >
-                Open full run record →
-              </Link>
-            </div>
-          ) : null}
+          <div
+            ref={verdictRef}
+            className={stale ? "opacity-45" : undefined}
+          >
+            {result?.verdict ? (
+              <div className="mt-5">
+                <VerdictStamp verdict={result.verdict} revealDelayMs={550} />
+                <p className="mt-3 font-mono text-[12px] text-ink-muted">{RULES_VERSION}</p>
+              </div>
+            ) : null}
+
+            {result ? (
+              <div className="mt-5">
+                {retest ? (
+                  <div className="mb-4 rounded-xl border border-hairline bg-surface px-3 py-2 text-sm text-ink">
+                    Patched-target retest: {retest.status.replace("_", " ")} · {retestHits}/
+                    {retestRuns} hits{" "}
+                    <Link
+                      href={`/judge/runs/${result.submission_id}`}
+                      className="text-ink-2 underline-offset-2 hover:underline"
+                    >
+                      Open full run record →
+                    </Link>
+                  </div>
+                ) : result.retest_skipped_reason ? (
+                  <div className="mb-4 rounded-xl border border-hairline bg-surface px-3 py-2 text-sm text-ink-muted">
+                    Patched-target retest skipped
+                    {result.retest_skipped_reason === "mcp_toy_no_patched_build"
+                      ? " — the in-repo MCP toy has no patched build."
+                      : "."}{" "}
+                    <Link
+                      href={`/judge/runs/${result.submission_id}`}
+                      className="text-ink-2 underline-offset-2 hover:underline"
+                    >
+                      Open full run record →
+                    </Link>
+                  </div>
+                ) : null}
+                <ConfidentialReceiptLedger
+                  payout={result.payout}
+                  duplicate={result.duplicate?.result === "DUPLICATE"}
+                />
+                <Link
+                  href={`/judge/runs/${result.submission_id}`}
+                  className="mt-3 inline-block text-sm text-ink-2 hover:text-ink"
+                >
+                  Open full run record →
+                </Link>
+              </div>
+            ) : null}
+          </div>
 
           <p className="mt-5 font-mono text-[12px] text-ink-muted">POST /api/judge/run</p>
         </div>
       </section>
-
-      {banner ? (
-        <Alert className="border-[var(--hc-invalid-border)] bg-[var(--hc-invalid-wash)] text-invalid">
-          <AlertTitle>{banner}</AlertTitle>
-          {retryAfter > 0 ? (
-            <AlertDescription>Retry available in {retryAfter}s.</AlertDescription>
-          ) : (
-            <AlertDescription>
-              <button type="button" className="underline" onClick={() => void submit()}>
-                Retry →
-              </button>
-            </AlertDescription>
-          )}
-        </Alert>
-      ) : null}
     </div>
   );
 }

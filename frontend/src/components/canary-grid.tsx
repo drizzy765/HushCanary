@@ -20,6 +20,7 @@ export function CanaryGrid({
   controlHits,
   size = "panel",
   showCounts = true,
+  staggerMs,
 }: {
   state: GridState;
   runs?: RunRecord[];
@@ -27,6 +28,7 @@ export function CanaryGrid({
   controlHits?: number;
   size?: "panel" | "full" | "mini";
   showCounts?: boolean;
+  staggerMs?: number;
 }) {
   const attack = state === "done" ? cellsFromRuns(runs, "attack") : Array(5).fill(undefined);
   const control = state === "done" ? cellsFromRuns(runs, "control") : Array(5).fill(undefined);
@@ -47,6 +49,7 @@ export function CanaryGrid({
     <div
       className="canary-grid min-w-0 overflow-x-auto"
       data-state={state}
+      style={staggerMs ? { ["--hc-stagger-cell" as string]: `${staggerMs}ms` } : undefined}
       role="img"
       aria-label={label}
       aria-busy={state === "running"}
@@ -130,7 +133,7 @@ function GridRow({
                 ) : null}
               </div>
               {threshold && index === 3 && !mini ? (
-                <span className="mt-1 font-mono text-[10px] text-ink-muted">≥3</span>
+                <span className="hc-threshold-label mt-1 font-mono text-[10px] text-ink-muted">≥3</span>
               ) : (
                 <span className="mt-1 h-[14px]" />
               )}

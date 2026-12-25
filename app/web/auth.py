@@ -14,6 +14,7 @@ from app.web.common import (
     PENDING_COOKIE,
     SESSION_COOKIE,
     form_data,
+    frontend_redirect,
     home_for,
     load_session,
     redirect,
@@ -34,6 +35,9 @@ _ERRORS = {
 
 @router.get("/login")
 def login_page(request: Request, sent: str | None = None, error: str | None = None):
+    bounced = frontend_redirect("/")
+    if bounced is not None:
+        return bounced
     with db.connection() as conn:
         session = load_session(request, conn)
     if session is not None:
