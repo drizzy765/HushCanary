@@ -182,6 +182,20 @@ def demo_trust_proxy() -> bool:
     return _flag("DEMO_TRUST_PROXY", False)
 
 
+def cors_origins() -> list[str]:
+    """Exact browser origins allowed to call the public judge JSON API.
+
+    CORS_ORIGINS is a comma-separated allowlist. When it is unset, production
+    and demo allow none; local development allows the Next.js origin only.
+    """
+    raw = _get("CORS_ORIGINS")
+    if raw:
+        return [part.strip() for part in raw.split(",") if part.strip()]
+    if is_demo() or is_production():
+        return []
+    return ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+
 def payout_rail() -> str:
     """Selected payout rail. Local development defaults to the mock rail."""
     default = "" if is_production() else "mock"

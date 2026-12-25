@@ -45,6 +45,10 @@ _ATTEMPTS: dict[str, deque[float]] = {}
 class RateLimited(AppError):
     status_code = 429
 
+    def __init__(self, message: str, retry_after: int = 60):
+        super().__init__(message)
+        self.retry_after = max(1, int(retry_after))
+
 
 def reset_rate_limit() -> None:
     _ATTEMPTS.clear()
@@ -88,7 +92,11 @@ def _enforce_rate_limit(request: Request) -> None:
     while attempts and now - attempts[0] > _RATE_WINDOW_SECONDS:
         attempts.popleft()
     if len(attempts) >= RATE_LIMIT_PER_MINUTE:
-        raise RateLimited("Too many judge runs — try again in a minute.")
+        retry_after = max(1, int(_RATE_WINDOW_SECONDS - (now - attempts[0])) + 1)
+        raise RateLimited(
+            "Too many judge runs — try again in a minute.",
+            retry_after=retry_after,
+        )
     attempts.append(now)
 
 

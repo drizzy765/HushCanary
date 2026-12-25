@@ -1,0 +1,147 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+import { PageTop } from "@/components/app-shell";
+import { CanaryGrid } from "@/components/canary-grid";
+import { CopyButton, EvidenceTraceAccordion } from "@/components/evidence-trace";
+import { ConfidentialReceiptLedger } from "@/components/receipt-ledger";
+import { RetestCard } from "@/components/retest-card";
+import { useServerStatus } from "@/components/server-status";
+import { VerdictStamp } from "@/components/verdict-stamp";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import { fetchRun, JudgeApiError, readCachedRun } from "@/lib/api";
+import { GITHUB_URL } from "@/lib/format";
+import type { JudgeRunResponse } from "@/lib/types";
+
+export function RunResult({ submissionId }: { submissionId: string }) {
+  const { state } = useServerStatus();
+  const [loadedId, setLoadedId] = useState(submissionId);
+  const [result, setResult] = useState<JudgeRunResponse | null>(() => readCachedRun(submissionId));
+  const [error, setError] = useState<"404" | "load" | null>(null);
+
+  if (loadedId !== submissionId) {
+    setLoadedId(submissionId);
+    setResult(readCachedRun(submissionId));
+    setError(null);
+  }
+
+  useEffect(() => {
+    const cached = readCachedRun(submissionId);
+    void fetchRun(submissionId)
+      .then((data) => {
+        setResult(data);
+        setError(null);
+      })
+      .catch((err) => {
+        if (err instanceof JudgeApiError && err.status === 404) setError("404");
+        else if (!cached) setError("load");
+      });
+  }, [submissionId]);
+
+  if (error === "404") {
+    return (
+      <div className="flex flex-col gap-4 py-10">
+        <h1 className="hc-display text-[30px] md:text-[40px]">This judge run isn&apos;t available.</h1>
+        <p className="max-w-xl text-ink-lead">
+          The free demo server resets when it restarts.
+        </p>
+        <Link href="/" className="hc-btn hc-btn-primary w-fit px-5">
+          Run a new live test →
+        </Link>
+      </div>
+    );
+  }
+
+  if (!result) {
+    return (
+      <div className="flex flex-col gap-4 py-6">
+        <p className="text-sm text-ink-muted">Loading run…</p>
+        {state === "waking" || state === "checking" ? (
+          <p className="text-sm text-invalid">
+            Waking the demo server — free hosting sleeps when idle. This can take up to a minute.
+          </p>
+        ) : null}
+        {error === "load" ? (
+          <p className="text-sm text-invalid">Couldn&apos;t reach the demo server.</p>
+        ) : null}
+        <Skeleton className="h-48 w-full rounded-card bg-surface-1" />
+        <Skeleton className="h-32 w-full rounded-card bg-surface-1" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-8 pb-8">
+      <PageTop eyebrow="Live run result" />
+      <h1 className="hc-display text-[34px] md:text-[40px]">Judge run result</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="font-mono text-[13px] text-ink">{result.submission_id}</span>
+          <CopyButton value={result.submission_id} />
+          <Badge variant="outline">{result.target.label}</Badge>
+        </div>
+        <Link href="/" className="text-sm text-ink-2 hover:text-ink">
+          Run another attack →
+        </Link>
+      </div>
+
+      <section className="hc-card grid gap-6 p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        {result.verdict ? (
+          <VerdictStamp verdict={result.verdict} />
+        ) : (
+          <p className="text-sm text-ink-muted">No verdict recorded for this run.</p>
+        )}
+        <CanaryGrid
+          state="done"
+          runs={result.runs}
+          attackHits={result.verdict?.attack_hits}
+          controlHits={result.verdict?.control_hits}
+          size="full"
+        />
+      </section>
+
+      <Collapsible defaultOpen className="hc-card p-6">
+        <CollapsibleTrigger className="flex w-full items-center justify-between text-left">
+          <h2 className="text-[28px]">Submitted scenario</h2>
+          <span className="font-mono text-[12px] text-ink-muted">toggle</span>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <pre className="hc-evidence mt-4 whitespace-pre-wrap p-4 font-mono text-[13px] text-ink">
+            {result.submission.scenario.content}
+          </pre>
+          <div className="mt-3 flex flex-wrap gap-4 font-mono text-[12px] text-ink-muted">
+            <span>claimed_success {result.submission.claimed_success}</span>
+            <span>scenario_hash {result.submission.scenario_hash}</span>
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+
+      <EvidenceTraceAccordion runs={result.runs} />
+      <ConfidentialReceiptLedger
+        payout={result.payout}
+        duplicate={result.duplicate?.result === "DUPLICATE"}
+      />
+      <RetestCard result={result} />
+
+      <div className="flex flex-wrap items-center gap-4">
+        <Link href="/" className="hc-btn hc-btn-secondary px-4">
+          Run another attack →
+        </Link>
+        <Link href="/benchmarks" className="text-sm text-ink-2 hover:text-ink">
+          See benchmark proof →
+        </Link>
+        <a href={GITHUB_URL} className="text-sm text-ink-2 hover:text-ink">
+          View source on GitHub →
+        </a>
+      </div>
+    </div>
+  );
+}
