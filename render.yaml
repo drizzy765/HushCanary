@@ -1,5 +1,7 @@
 # Free Render web service. The filesystem is ephemeral, and the process
 # re-seeds the judge bounty on startup. Do not attach persistent storage.
+# Optional: paste a Render Postgres or Neon URL into DATABASE_URL to keep judge
+# runs and receipts across restarts; leaving it blank uses the local SQLite fallback.
 services:
   - type: web
     name: hushcanary
@@ -21,3 +23,5 @@ services:
         sync: false
       - key: SESSION_SECRET
         generateValue: true
+      - key: DATABASE_URL
+        sync: false

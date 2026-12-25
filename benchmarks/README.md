@@ -10,6 +10,6 @@ benchmarks/
 ```
 
 - A scenario is the same object the finder submits: `scenario.content`, `entry_point`, `claimed_success`, plus benchmark labels (`set`, `expected_verdict`, `target_variant`). One JSON file per scenario under its set directory.
-- Run with `python scripts/run_benchmarks.py --k 3 --model offline` (or `--model groq` / `--model deepseek` with the matching API key). Leave the price env blank to record cost as unpriced.
+- Run with `python scripts/run_benchmarks.py --k 3 --model offline` (or `--model groq` / `--model deepseek` / `--model deepseek-flash` with the matching API key and price table). Live DeepSeek passes now require both `DEEPSEEK_*_USD_PER_MTOK` values and log exact prompt/completion tokens and measured USD cost; Groq without prices records the free-tier label.
 - A result row is one scenario × one suite (5 attack runs + 5 control runs). See `results/TEMPLATE.csv`.
 - Rules: labels are written before the run; results are never edited by hand, they are re-run; a benchmark row that includes a payout fee must name the rail (baseline rows use `payout_rail=none`).

@@ -10,7 +10,7 @@ async function readBenchmark(filename: string): Promise<BenchmarkFile> {
 
 export async function loadBenchmarks() {
   const [offline, deepseek, fixtures] = await Promise.all([
-    readBenchmark("2026-12-23-offline.json"),
+    readBenchmark("2026-12-25-offline-expanded.json"),
     readBenchmark("2026-12-24-deepseek-deepseek-flash.json"),
     readBenchmark("2026-12-24-b4-b5-fixtures.json"),
   ]);

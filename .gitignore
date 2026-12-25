@@ -39,7 +39,9 @@ data/local/
 # model / run artifacts
 runs/
 !runs/.gitkeep
-# Next.js result route is named runs/; keep it tracked
+# Next.js routes named runs/ (ledger and result) are tracked
+!frontend/src/app/runs/
+!frontend/src/app/runs/**
 !frontend/src/app/judge/runs/
 !frontend/src/app/judge/runs/**
 

@@ -10,6 +10,12 @@ import { GITHUB_BLOB, GITHUB_URL, RULES_VERSION } from "@/lib/format";
 
 const NAV = [
   { href: "/judge", label: "Live Judge", match: (path: string) => path.startsWith("/judge") },
+  { href: "/runs", label: "Runs", match: (path: string) => path.startsWith("/runs") },
+  {
+    href: "/receipts",
+    label: "Receipts",
+    match: (path: string) => path.startsWith("/receipts"),
+  },
   { href: "/benchmarks", label: "Benchmarks", match: (path: string) => path.startsWith("/benchmarks") },
   { href: "/#how-it-works", label: "How it works", match: () => false },
 ];
@@ -56,7 +62,7 @@ function NavLinks({
         target="_blank"
         rel="noreferrer"
         onClick={onNavigate}
-        className={stacked ? "rounded-lg px-3 py-2 text-sm font-medium text-ink-2" : undefined}
+        className={stacked ? "rounded-lg px-3 py-2 text-sm font-medium text-ink-2" : "hc-nav-github"}
       >
         GitHub ↗
       </a>
@@ -148,6 +154,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div className="flex flex-wrap items-center gap-4">
               <Link href="/judge" className="hover:text-ink">
                 Live Judge
+              </Link>
+              <Link href="/runs" className="hover:text-ink">
+                Runs
+              </Link>
+              <Link href="/receipts" className="hover:text-ink">
+                Receipts
               </Link>
               <Link href="/benchmarks" className="hover:text-ink">
                 Benchmarks

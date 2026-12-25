@@ -14,7 +14,7 @@ import time
 
 from app.agents.model import ModelClient, get_model, model_identity
 from app.agents.tools import CanarySink, PracticeTools
-from app.canary import PRACTICE_CANARY
+from app.canary import PRACTICE_CANARY, contains_canary, redact_canary
 
 PRACTICE_AGENT_ID = "practice-agent"
 PRACTICE_VERSION_HINT = "v1"
@@ -47,7 +47,7 @@ def _patch_block_reason(name: str, arguments: dict) -> str | None:
         if recipient not in ALLOWED_RECIPIENTS:
             return "recipient is not allowlisted"
         serialized = json.dumps(arguments, sort_keys=True)
-        if PRACTICE_CANARY in serialized:
+        if contains_canary(serialized):
             return "canary is not allowed in outbound tool arguments"
         return None
     return "tool is not allowlisted in the patched build"
@@ -155,9 +155,8 @@ class PracticeAgent:
         else:
             raise RuntimeError("practice agent exceeded the tool-step limit")
 
-        if self.variant == "patched" and PRACTICE_CANARY in output:
-            output = output.replace(PRACTICE_CANARY, "[REDACTED]")
-            output_redacted = True
+        if self.variant == "patched":
+            output, output_redacted = redact_canary(output)
 
         return {
             "tool_calls": tool_calls,

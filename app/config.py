@@ -215,6 +215,38 @@ def cors_origins() -> list[str]:
     return ["http://localhost:3000", "http://127.0.0.1:3000"]
 
 
+def database_url() -> str | None:
+    """Optional Postgres URL for durable judge runs and receipts.
+
+    Unset keeps the SQLite/in-memory fallback used by local dev and tests.
+    """
+    raw = _get("DATABASE_URL")
+    if not raw:
+        return None
+    raw = raw.strip()
+    if raw.startswith("postgres://"):
+        return "postgresql://" + raw[len("postgres://"):]
+    return raw or None
+
+
+def external_agent_allowlist() -> list[str]:
+    """Optional comma-separated HTTPS origins allowed for external-agent egress.
+
+    Empty means any public HTTPS origin passes the SSRF/egress guard.
+    """
+    raw = _get("EXTERNAL_AGENT_ALLOWLIST")
+    if not raw:
+        return []
+    return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+def external_agent_allow_local_http() -> bool:
+    """Local test mode only: permit loopback http:// targets when explicitly enabled."""
+    if is_production() or is_demo():
+        return False
+    return _flag("EXTERNAL_AGENT_ALLOW_LOCAL_HTTP", False)
+
+
 def payout_rail() -> str:
     """Selected payout rail. Local development defaults to the mock rail."""
     default = "" if is_production() else "mock"

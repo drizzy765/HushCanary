@@ -753,6 +753,12 @@ mark.canary {
   color: var(--hc-text-primary);
 }
 
+@media (max-width: 1040px) {
+  .hc-nav-links a.hc-nav-github {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
   .hc-nav-links {
     display: none;

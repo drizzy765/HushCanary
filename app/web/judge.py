@@ -208,6 +208,9 @@ async def judge_run(request: Request):
     # The MCP toy has no patched practice build. Retesting it as one would lie.
     retest = target_id == JUDGE_TARGET_PRACTICE
     flow.run_full_attack(submission["submission_id"], retest=retest, pay=True)
+    from app.web.judge_api import _judge_run_response
+
+    _judge_run_response(submission["submission_id"], persist=True)
     return redirect(f"/judge/runs/{submission['submission_id']}")
 
 

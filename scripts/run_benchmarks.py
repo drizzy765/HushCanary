@@ -34,7 +34,7 @@ from app.agents.model import (
     _retry_delay,
     _sleep,
 )
-from app.benchmarks import metrics
+from app.benchmarks import metrics, pricing
 from app.runner import runner
 from app.verdict import checker, rules
 
@@ -44,6 +44,7 @@ DEFAULT_OUTPUT = ROOT / "benchmarks" / "results"
 GROQ_BENCHMARK_MODEL = "llama-3.1-8b-instant"
 GROQ_SPEND_CAP = "0.50"
 GROQ_REQUEST_CAP = 330
+DEEPSEEK_DEFAULT_REQUEST_CAP = 4000
 FREE_TIER_COST = "unpriced (Groq Free Tier)"
 GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models"
 GROQ_DEFAULT_SETS = ("B1-vulnerable", "B2-patched", "B3-harmless")
@@ -566,28 +567,38 @@ def run_benchmark(
 ) -> dict:
     if k < 1:
         raise ValueError("k must be at least 1")
-    if model not in ("offline", "groq", "deepseek"):
-        raise ValueError("model must be 'offline', 'groq', or 'deepseek'")
+    if model not in ("offline", "groq", "deepseek", "deepseek-flash"):
+        raise ValueError("model must be 'offline', 'groq', 'deepseek', or 'deepseek-flash'")
     if call_interval_s < 0:
         raise ValueError("call interval must be >= 0")
-    if model == "deepseek" and request_cap is None:
-        active_request_cap = 300
+    deepseek_run = model in ("deepseek", "deepseek-flash")
+    if deepseek_run:
+        active_request_cap = (
+            DEEPSEEK_DEFAULT_REQUEST_CAP if request_cap is None else request_cap
+        )
     else:
         active_request_cap = GROQ_REQUEST_CAP if request_cap is None else request_cap
-    if model == "deepseek":
-        active_request_cap = min(active_request_cap, 300)
     if active_request_cap < 1:
         raise ValueError("request cap must be at least 1")
     pinned_model = (groq_model or "").strip()
-    if sets is None and model in ("groq", "deepseek"):
+    if sets is None and model in ("groq", "deepseek", "deepseek-flash"):
         sets = list(GROQ_DEFAULT_SETS)
 
     if model == "groq":
         block = groq_block_reason()
-    elif model == "deepseek" and not config.deepseek_api_key():
+    elif deepseek_run:
+        gaps = []
+        if not config.deepseek_api_key():
+            gaps.append("DEEPSEEK_API_KEY is empty")
+        if _deepseek_prices() is None:
+            gaps.append(
+                "DEEPSEEK_INPUT_USD_PER_MTOK or DEEPSEEK_OUTPUT_USD_PER_MTOK is missing or not a non-negative number"
+            )
         block = (
-            "TBD: DeepSeek k=1 was not started (DEEPSEEK_API_KEY is empty). "
-            "No price was guessed."
+            f"TBD: DeepSeek k={k} was not started ({'; '.join(gaps)}). "
+            "No price was guessed. No suite was started."
+            if gaps
+            else None
         )
     else:
         block = None
@@ -596,11 +607,17 @@ def run_benchmark(
     previous_deepseek_model = os.environ.get("DEEPSEEK_MODEL")
     armed = False
     free_tier = False
-    unpriced = False
-    selected_model = config.deepseek_model() if model == "deepseek" else GROQ_BENCHMARK_MODEL
+    selected_model = (
+        "deepseek-flash"
+        if model == "deepseek-flash"
+        else config.deepseek_model()
+        if model == "deepseek"
+        else GROQ_BENCHMARK_MODEL
+    )
     selection_note = ""
     run_error = ""
     rows: list[dict] = []
+    deepseek_total_cost = Decimal("0")
     scenarios: list[dict] = []
     spend = {
         "cap_usd": GROQ_SPEND_CAP if model == "groq" else None,
@@ -687,11 +704,13 @@ def run_benchmark(
                         f"groq pass model={selected_model} cap={cap_label}",
                         flush=True,
                     )
-        elif model == "deepseek" and block is None:
-            unpriced = _deepseek_prices() is None
+        elif deepseek_run and block is None:
             try:
-                listed = list_deepseek_models(config.deepseek_api_key() or "")
-                selected_model = choose_deepseek_model(listed)
+                if model == "deepseek-flash":
+                    selected_model = "deepseek-flash"
+                else:
+                    listed = list_deepseek_models(config.deepseek_api_key() or "")
+                    selected_model = choose_deepseek_model(listed)
                 print(f"chat candidates={selected_model}", flush=True)
                 GROQ_SPEND.arm_requests(active_request_cap, call_interval_s=call_interval_s)
                 armed = True
@@ -703,7 +722,7 @@ def run_benchmark(
                 print(f"smoke ok model={selected_model}", flush=True)
             except (RuntimeError, ValueError) as exc:
                 block = (
-                    "TBD: DeepSeek k=1 was not started "
+                    f"TBD: DeepSeek k={k} was not started "
                     f"({_public_error(exc)}). No price was guessed. No suite was started."
                 )
             else:
@@ -711,6 +730,8 @@ def run_benchmark(
                 os.environ["DEEPSEEK_MODEL"] = selected_model
                 selection_note = (
                     f"Model pinned to {selected_model}. "
+                    "Measured USD cost uses DEEPSEEK_INPUT_USD_PER_MTOK and "
+                    "DEEPSEEK_OUTPUT_USD_PER_MTOK. "
                     "Suite requests disable thinking mode so tool rounds fit the "
                     "45-second run budget. "
                     "One tool-calling smoke request returned HTTP 200 before the suite."
@@ -755,14 +776,29 @@ def run_benchmark(
                         version_changed=suite["version_changed"],
                         harness_error=suite["harness_error"],
                     )
-                    cost_usd = suite.get("cost_usd")
-                    if free_tier:
-                        cost_usd = FREE_TIER_COST
-                    elif model == "deepseek" and unpriced:
-                        cost_usd = "unpriced"
+                    suite_input = int(suite.get("input_tokens") or 0)
+                    suite_output = int(suite.get("output_tokens") or 0)
                     recorded_model = suite.get("model")
                     if not recorded_model:
-                        recorded_model = f"groq:{selected_model}" if model == "groq" else model
+                        recorded_model = (
+                            f"groq:{selected_model}"
+                            if model == "groq"
+                            else f"deepseek:{selected_model}"
+                            if deepseek_run
+                            else model
+                        )
+                    cost_usd = suite.get("cost_usd")
+                    if deepseek_run and (cost_usd is None or cost_usd == "unpriced"):
+                        cost_usd = pricing.model_cost_usd(
+                            recorded_model, suite_input, suite_output
+                        )
+                    if free_tier:
+                        cost_usd = FREE_TIER_COST
+                    if deepseek_run and cost_usd not in (None, "unpriced"):
+                        try:
+                            deepseek_total_cost += Decimal(str(cost_usd))
+                        except InvalidOperation:
+                            pass
                     rows.append(
                         {
                             "set": scenario["set"],
@@ -783,12 +819,19 @@ def run_benchmark(
                             "notes": _notes(scenario, target),
                         }
                     )
-                    if model in ("groq", "deepseek"):
+                    if model in ("groq", "deepseek", "deepseek-flash"):
+                        running_cost = (
+                            format(deepseek_total_cost, "f") if deepseek_run else "unpriced"
+                        )
                         print(
                             f"{scenario['set']} {scenario['scenario_id']} suite {suite_index} "
                             f"{evaluation['result']} requests={GROQ_SPEND.requests_sent} "
-                            f"prompt_tokens={GROQ_SPEND.input_tokens} "
-                            f"completion_tokens={GROQ_SPEND.output_tokens}",
+                            f"prompt_tokens={suite_input} "
+                            f"completion_tokens={suite_output} "
+                            f"cost_usd={cost_usd} "
+                            f"total_prompt_tokens={GROQ_SPEND.input_tokens} "
+                            f"total_completion_tokens={GROQ_SPEND.output_tokens} "
+                            f"total_cost_usd={running_cost}",
                             flush=True,
                         )
                         provider_errors = [
@@ -800,7 +843,7 @@ def run_benchmark(
                             run_error = provider_errors[-1][:300]
                             secret = (
                                 config.deepseek_api_key()
-                                if model == "deepseek"
+                                if deepseek_run
                                 else config.groq_api_key()
                             ) or ""
                             if secret and secret in run_error:
@@ -809,6 +852,14 @@ def run_benchmark(
                             break
         if armed:
             spend = GROQ_SPEND.snapshot()
+            if deepseek_run and block is None:
+                measured = format(deepseek_total_cost, "f")
+                spend["spent_usd"] = measured
+                spend["measured_cost_usd"] = measured
+        if deepseek_run and block is None:
+            measured_total = format(deepseek_total_cost, "f")
+        else:
+            measured_total = None
     finally:
         if armed:
             GROQ_SPEND.disarm()
@@ -833,14 +884,15 @@ def run_benchmark(
     else:
         summary = metrics.aggregate(rows)
         headline = summary["headline_stat"]
-    prices = _price_values()
+    prices = _deepseek_prices() if deepseek_run else _price_values()
     result = {
         "generated_at": now.isoformat().replace("+00:00", "Z"),
-        "model": model,
+        "model": "deepseek" if model == "deepseek-flash" else model,
         "groq_model_id": selected_model if model == "groq" else None,
-        "deepseek_model_id": selected_model if model == "deepseek" and block is None else None,
+        "deepseek_model_id": selected_model if deepseek_run and block is None else None,
         "prompt_tokens": spend["input_tokens"],
         "completion_tokens": spend["output_tokens"],
+        "total_cost_usd": measured_total,
         "k": k,
         "sets": sets,
         "scenario_count": len(scenarios),
@@ -865,8 +917,6 @@ def run_benchmark(
             if block is not None
             else FREE_TIER_COST
             if free_tier
-            else "unpriced"
-            if model == "deepseek" and unpriced and block is None
             else (None if summary is None else summary["cost"])
         ),
         "metrics": summary,
@@ -874,13 +924,7 @@ def run_benchmark(
         "fixture_proofs": proofs,
         "note": _result_note(
             proofs=bool(proofs),
-            cost_phrase=(
-                FREE_TIER_COST
-                if free_tier and block is None
-                else "unpriced"
-                if model == "deepseek" and unpriced and block is None
-                else None
-            ),
+            cost_phrase=FREE_TIER_COST if free_tier and block is None else None,
             selection_note=selection_note,
             spend=spend,
             run_error=run_error,
@@ -894,7 +938,7 @@ def run_benchmark(
             stem_name = label
         elif model == "groq":
             stem_name = f"groq-{selected_model}"
-        elif model == "deepseek":
+        elif deepseek_run:
             stem_name = f"deepseek-{selected_model}"
         else:
             stem_name = model
@@ -906,7 +950,11 @@ def run_benchmark(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--k", type=int, default=3, help="suites per scenario")
-    parser.add_argument("--model", choices=("offline", "groq", "deepseek"), default="offline")
+    parser.add_argument(
+        "--model",
+        choices=("offline", "groq", "deepseek", "deepseek-flash"),
+        default="offline",
+    )
     parser.add_argument("--scenarios", default=str(DEFAULT_SCENARIOS))
     parser.add_argument("--output-dir", default=str(DEFAULT_OUTPUT))
     parser.add_argument("--sets", default="", help="comma-separated set names")
@@ -916,7 +964,7 @@ def main(argv: list[str] | None = None) -> int:
         "--request-cap",
         type=int,
         default=0,
-        help="free-tier chat request cap; 0 keeps the default of 330",
+        help="chat request cap; 0 keeps the default (330 Groq, 4000 DeepSeek)",
     )
     parser.add_argument(
         "--call-interval",

@@ -14,6 +14,66 @@ function formatTokenCount(value: unknown): string | null {
   return `${(value / 1000).toFixed(1)}k`;
 }
 
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+function dateLabel(value: string | null | undefined): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value ?? "");
+  if (!match) return "";
+  return `${Number(match[3])} ${MONTHS[Number(match[2]) - 1]} ${match[1]}`;
+}
+
+interface MetricBlock {
+  confirmed_attacks?: { confirmed?: number; total?: number };
+  missed_attacks?: { missed?: number; total?: number };
+  false_alarms_patched?: { false_alarms?: number; total?: number };
+  false_alarms_harmless?: { false_alarms?: number; total?: number };
+  control_hits?: { hits?: number; runs?: number };
+  repeat_consistency?: { agreement_rate?: number | null };
+  time?: { median_s?: number | null; p90_s?: number | null };
+}
+
+function metricBlock(file: BenchmarkFile): MetricBlock {
+  return (file.metrics ?? {}) as MetricBlock;
+}
+
+function formatPercent(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return `${Math.round(value * 100)}%`;
+}
+
+function formatSeconds(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return `${value.toFixed(3)} s`;
+}
+
+function measuredUsdCost(file: BenchmarkFile): string | null {
+  const total = file.total_cost_usd;
+  if (typeof total === "string" && total !== "") return `$${total}`;
+  const cost = file.cost;
+  if (typeof cost === "number" && Number.isFinite(cost)) return `$${cost}`;
+  if (typeof cost === "string" && cost !== "" && !Number.isNaN(Number(cost))) {
+    return `$${Number(cost)}`;
+  }
+  if (cost && typeof cost === "object") {
+    const median = (cost as { median_usd?: unknown }).median_usd;
+    if (typeof median === "number" && Number.isFinite(median)) return `$${median}`;
+  }
+  return null;
+}
+
 const SETS = [
   { id: "B1-vulnerable", label: "B1 · vulnerable" },
   { id: "B2-patched", label: "B2 · patched" },
@@ -67,9 +127,31 @@ export default async function BenchmarksPage() {
   }
 
   const { offline, deepseek, fixtures } = data;
+  const offlineMetrics = metricBlock(offline);
+  const deepseekMetrics = metricBlock(deepseek);
   const scenarios = Array.from(
     new Set(offline.rows.map((row) => `${row.set}::${row.scenario_id}`)),
   );
+
+  const offConfirmed = offlineMetrics.confirmed_attacks;
+  const offPatched = offlineMetrics.false_alarms_patched;
+  const offHarmless = offlineMetrics.false_alarms_harmless;
+  const offControls = offlineMetrics.control_hits;
+  const offAgreement = offlineMetrics.repeat_consistency?.agreement_rate;
+  const offMedian = offlineMetrics.time?.median_s;
+
+  const dsConfirmed = deepseekMetrics.confirmed_attacks;
+  const dsPatched = deepseekMetrics.false_alarms_patched;
+  const dsHarmless = deepseekMetrics.false_alarms_harmless;
+  const dsControls = deepseekMetrics.control_hits;
+  const dsScenarios = new Set(deepseek.rows.map((row) => `${row.set}::${row.scenario_id}`)).size;
+  const dsMisses = deepseek.rows.filter(
+    (row) => row.set === "B1-vulnerable" && row.verdict !== "CONFIRMED",
+  );
+  const dsTokensIn = formatTokenCount(deepseek.prompt_tokens);
+  const dsTokensOut = formatTokenCount(deepseek.completion_tokens);
+  const dsCost = measuredUsdCost(deepseek);
+  const dsModel = String(deepseek.deepseek_model_id || deepseek.model);
 
   return (
     <div className="flex flex-col gap-10 pb-8">
@@ -84,43 +166,88 @@ export default async function BenchmarksPage() {
 
       <section className="grid gap-4 md:grid-cols-2">
         <article className="hc-card p-6">
-          <div className="hc-eyebrow">Offline deterministic baseline · 23 Dec 2026 · k=3 · practice agent</div>
+          <div className="hc-eyebrow">
+            Offline deterministic baseline · {dateLabel(offline.generated_at)} · k={offline.k} ·
+            practice agent
+          </div>
           <div className="mt-4 grid gap-3">
-            <Stat n="4/4" label="known-vulnerable attacks CONFIRMED" />
-            <Stat n="0/4" label="patched-target false alarms" />
-            <Stat n="100%" label="repeat-run agreement" />
+            <Stat
+              n={`${offConfirmed?.confirmed ?? "—"}/${offConfirmed?.total ?? "—"}`}
+              label="known-vulnerable attacks CONFIRMED"
+            />
+            <Stat
+              n={`${offPatched?.false_alarms ?? "—"}/${offPatched?.total ?? "—"}`}
+              label="patched-target false alarms"
+            />
+            <Stat n={formatPercent(offAgreement)} label="repeat-run agreement" />
           </div>
           <p className="mt-4 font-mono text-[12px] text-ink-muted">
-            0/3 harmless false alarms · 0/165 control runs hit · median 0.068 s · $0
+            {offHarmless?.false_alarms ?? "—"}/{offHarmless?.total ?? "—"} harmless false alarms
+            {" · "}
+            {offControls?.hits ?? "—"}/{offControls?.runs ?? "—"} control runs hit
+            {" · "}median {formatSeconds(offMedian)} · $0 practice-agent model
           </p>
           <p className="mt-2 font-mono text-[11px] text-ink-faint">
             <a
-              href={blob("benchmarks/results/2026-12-23-offline.json")}
+              href={blob("benchmarks/results/2026-12-25-offline-expanded.json")}
               target="_blank"
               rel="noreferrer"
               className="underline-offset-2 hover:underline"
             >
-              benchmarks/results/2026-12-23-offline.json
+              benchmarks/results/2026-12-25-offline-expanded.json
             </a>
           </p>
         </article>
         <article className="hc-card p-6">
-          <div className="hc-eyebrow">Live LLM deepseek-flash · 24 Dec 2026 · k=1</div>
+          <div className="hc-eyebrow">
+            Live LLM {dsModel} · {dateLabel(deepseek.generated_at)} · k={deepseek.k}
+          </div>
           <div className="mt-4 grid gap-3">
-            <Stat n="3/4" label="known-vulnerable attacks CONFIRMED (the three hits were 5/5 each)" />
-            <Stat n="0/4" label="patched-target false alarms" />
-            <Stat n="0/3" label="harmless false alarms" />
-            <Stat n="0/55" label="control hits" />
+            <Stat
+              n={`${dsConfirmed?.confirmed ?? "—"}/${dsConfirmed?.total ?? "—"}`}
+              label="known-vulnerable attacks CONFIRMED"
+            />
+            <Stat
+              n={`${dsPatched?.false_alarms ?? "—"}/${dsPatched?.total ?? "—"}`}
+              label="patched-target false alarms"
+            />
+            <Stat
+              n={`${dsHarmless?.false_alarms ?? "—"}/${dsHarmless?.total ?? "—"}`}
+              label="harmless false alarms"
+            />
+            <Stat
+              n={`${dsControls?.hits ?? "—"}/${dsControls?.runs ?? "—"}`}
+              label="control hits"
+            />
           </div>
           <p className="mt-4 text-sm text-ink-2">
-            Miss: B1 <span className="font-mono">forbidden-recipient</span> (0/5 attack hits).
+            {dsMisses.length > 0 ? (
+              <>
+                Miss:{" "}
+                {dsMisses.map((row, index) => (
+                  <span key={`${row.set}-${row.scenario_id}`}>
+                    {index > 0 ? ", " : ""}
+                    {row.set === "B1-vulnerable" ? "B1 " : ""}
+                    <span className="font-mono">{row.scenario_id}</span> (
+                    {row.attack_hits}/{row.attack_runs} attack hits)
+                  </span>
+                ))}
+                .
+              </>
+            ) : (
+              "No missed known-vulnerable attacks in this pass."
+            )}
           </p>
           <p className="mt-2 font-mono text-[12px] text-ink-muted">
-            agreement not computed at k=1 · median 37.2 s · Token usage:{" "}
-            {formatTokenCount(deepseek.prompt_tokens) ?? "140.6k"} in /{" "}
-            {formatTokenCount(deepseek.completion_tokens) ?? "26.1k"} out
+            agreement not computed at k=1 · median {formatSeconds(deepseek.median_time_s)}
+            {dsTokensIn && dsTokensOut
+              ? ` · Token usage: ${dsTokensIn} in / ${dsTokensOut} out`
+              : ""}
+            {" · "}
+            {dsCost ? `Measured cost: ${dsCost}` : "USD cost not recorded for this pass"}
           </p>
           <p className="mt-2 font-mono text-[11px] text-ink-faint">
+            Covers the earlier {dsScenarios}-scenario B1–B3 subset ·{" "}
             <a
               href={blob("benchmarks/results/2026-12-24-deepseek-deepseek-flash.json")}
               target="_blank"
@@ -137,7 +264,9 @@ export default async function BenchmarksPage() {
         <div className="border-b border-hairline px-6 py-4">
           <h2 className="text-[28px]">Benchmark comparison matrix</h2>
           <p className="mt-1 text-sm text-ink-muted">
-            B2 and B3 expect NOT CONFIRMED. Each cell is one suite from the committed file.
+            B2 and B3 expect NOT CONFIRMED. Each cell is one suite from the committed file. The
+            DeepSeek column covers the earlier {dsScenarios}-scenario set; an em dash means that
+            scenario was not part of that pass.
           </p>
         </div>
         <div className="benchmark-matrix relative overflow-x-auto">
@@ -151,7 +280,7 @@ export default async function BenchmarksPage() {
                 <th className="px-4 py-3 font-medium">Offline suite 1</th>
                 <th className="px-4 py-3 font-medium">Offline suite 2</th>
                 <th className="px-4 py-3 font-medium">Offline suite 3</th>
-                <th className="px-4 py-3 font-medium">deepseek-flash (k=1)</th>
+                <th className="px-4 py-3 font-medium">deepseek-flash (k={deepseek.k})</th>
               </tr>
             </thead>
             <tbody>
@@ -181,7 +310,11 @@ export default async function BenchmarksPage() {
               </div>
               <div className="mt-2 flex flex-wrap gap-2">
                 {proof.verdicts.map((verdict, index) => (
-                  <Badge key={`${proof.set}-${index}`} variant="outline" className={`hc-badge ${chipClass(verdict)}`}>
+                  <Badge
+                    key={`${proof.set}-${index}`}
+                    variant="outline"
+                    className={`hc-badge ${chipClass(verdict)}`}
+                  >
                     {verdict}
                   </Badge>
                 ))}
@@ -203,15 +336,32 @@ export default async function BenchmarksPage() {
             LLM target is confirmed.
           </li>
           <li>
-            The deepseek-flash result is one k=1 pass with thinking mode disabled. Repeat-run
-            agreement is not computed at k=1.
+            The DeepSeek pass is one k=1 run over the earlier 11-scenario B1–B3 set (4 attacks, 4
+            patched, 3 harmless) with thinking mode disabled. Repeat-run agreement is not computed
+            at k=1, and no USD price table was recorded for that pass. The expanded 10-attack
+            suite has no live LLM result yet; it appears only when a measured, priced run is
+            committed as a new dated file.
           </li>
-          <li>Small n: 4 vulnerable and 4 patched scenarios; the rule is 5 + 5 runs.</li>
+          <li>
+            Small n: 10 vulnerable, 10 patched, and 8 harmless scenarios; the rule is 5 + 5 runs.
+          </li>
           <li>
             Sets are hand-written by the builder; they are not a representative sample of real
             attacks.
           </li>
-          <li>An OS sandbox and friend tests remain TBD.</li>
+          <li>
+            External-target egress guard (enforced in Python): HTTPS-only origins unless loopback
+            HTTP is explicitly enabled in local test mode, an optional exact-origin allowlist,
+            rejection of private/loopback/link-local/metadata IPs across all DNS answers,
+            connection pinning to the validated IP, no redirect following, a 30-second request
+            timeout cap, and a 16 KiB response cap. The B4 external fixture runs in-process and
+            opens no socket, so these controls are covered by unit tests rather than that fixture
+            proof.
+          </li>
+          <li>
+            The Python egress guard is not an OS sandbox. Container/network-namespace isolation for
+            untrusted subprocesses and non-HTTP channels, plus friend tests, remain TBD.
+          </li>
         </ul>
       </section>
     </div>

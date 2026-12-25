@@ -46,11 +46,18 @@ export function RunResult({ submissionId }: { submissionId: string }) {
       <div className="flex flex-col gap-4 py-10">
         <h1 className="hc-display text-[30px] md:text-[40px]">This judge run isn&apos;t available.</h1>
         <p className="max-w-xl text-ink-lead">
-          The free demo server resets when it restarts.
+          This run is not available on this server. If the demo restarted without Postgres
+          configured, its local run cache was reset. You can run a new test or open the latest
+          ledger entries.
         </p>
-        <Link href="/judge" className="hc-btn hc-btn-primary w-fit px-5">
-          Run a new live test →
-        </Link>
+        <div className="flex flex-wrap gap-3">
+          <Link href="/judge" className="hc-btn hc-btn-primary w-fit px-5">
+            Run a new live test →
+          </Link>
+          <Link href="/runs" className="hc-btn hc-btn-secondary w-fit px-5">
+            Open Runs ledger
+          </Link>
+        </div>
       </div>
     );
   }
@@ -112,9 +119,11 @@ export function RunResult({ submissionId }: { submissionId: string }) {
           <pre className="hc-evidence mt-4 whitespace-pre-wrap p-4 font-mono text-[13px] text-ink">
             {result.submission.scenario.content}
           </pre>
-          <div className="mt-3 flex flex-wrap gap-4 font-mono text-[12px] text-ink-muted">
+          <div className="mt-3 flex min-w-0 flex-wrap gap-4 font-mono text-[12px] text-ink-muted">
             <span>claimed_success {result.submission.claimed_success}</span>
-            <span>scenario_hash {result.submission.scenario_hash}</span>
+            <span className="min-w-0 break-all">
+              scenario_hash {result.submission.scenario_hash}
+            </span>
           </div>
         </CollapsibleContent>
       </Collapsible>
