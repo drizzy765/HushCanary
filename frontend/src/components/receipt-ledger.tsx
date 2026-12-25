@@ -62,6 +62,7 @@ export function ConfidentialReceiptLedger({
         ["Status", payout.status],
         ["Rail", "MOCK"],
         ["Amount", `${payout.amount} ${payout.asset}`],
+        ["Payer", "— not named"],
         ["Chain", "— not applicable (simulated)"],
         ["Destination", payout.destination || "—"],
         ["Payout ID", payout.payout_id],
@@ -84,8 +85,8 @@ export function ConfidentialReceiptLedger({
       ];
 
   return (
-    <section className="hc-card receipt-ledger p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section className="hc-card receipt-ledger overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline bg-[#F8FAFC] px-6 py-4">
         <div className="hc-eyebrow">Payout receipt</div>
         {mock ? (
           <Badge variant="outline" className="hc-badge hc-badge-mock">
@@ -100,18 +101,18 @@ export function ConfidentialReceiptLedger({
         )}
       </div>
       {payout.status === "FAILED" || payout.status === "PENDING" ? (
-        <p className="mt-3 text-sm text-invalid">
+        <p className="mx-6 mt-3 text-sm text-invalid">
           {payout.status}
           {payout.error ? ` — ${payout.error}` : ""}
         </p>
       ) : null}
-      <div className="mt-4">
+      <div className="px-6 pt-2">
         {rows.map(([label, value], index) => (
           <Row key={label} label={label} value={value} index={index} />
         ))}
       </div>
       {mock ? (
-        <div className="mt-5 border-t border-hairline pt-4">
+        <div className="mx-6 mt-5 border-t border-hairline pt-4">
           <div className="hc-eyebrow">
             How the live confidential receipt will read · preview, not a recorded transfer
           </div>
@@ -127,17 +128,17 @@ export function ConfidentialReceiptLedger({
           </p>
         </div>
       ) : (
-        <p className="mt-3 text-[12px] text-ink-muted">
+        <p className="mx-6 mt-3 text-[12px] text-ink-muted">
           Deposits and withdrawals on public chains stay visible; the receipt does not name who paid.
         </p>
       )}
-      <p className="mt-3 text-[12px] text-ink-muted">
+      <p className="mx-6 mt-3 text-[12px] text-ink-muted">
         {mock
           ? "Simulated receipt for the public demo. No funds moved."
           : "Live confidential receipt."}
       </p>
       {payout.receipt ? (
-        <Collapsible className="mt-3">
+        <Collapsible className="mx-6 mt-3 mb-6">
           <CollapsibleTrigger className="font-mono text-[12px] text-ink-muted hover:text-ink">
             Raw receipt JSON
           </CollapsibleTrigger>
@@ -147,7 +148,9 @@ export function ConfidentialReceiptLedger({
             </pre>
           </CollapsibleContent>
         </Collapsible>
-      ) : null}
+      ) : (
+        <div className="h-6" />
+      )}
     </section>
   );
 }

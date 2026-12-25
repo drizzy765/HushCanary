@@ -2,26 +2,41 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 
+import { HushWingMark } from "@/components/hush-wing-mark";
 import { ServerStatusProvider, ServerWakePill } from "@/components/server-status";
 import { GITHUB_URL } from "@/lib/format";
 
 const NAV = [
-  { href: "/", index: "01", label: "Try it live", match: (path: string) => path === "/" || path.startsWith("/judge") },
-  { href: "/benchmarks", index: "02", label: "Benchmarks", match: (path: string) => path.startsWith("/benchmarks") },
-  { href: "/how-it-works", index: "03", label: "How it works", match: (path: string) => path.startsWith("/how-it-works") },
+  { href: "/judge", label: "Live Judge", match: (path: string) => path.startsWith("/judge") },
+  { href: "/benchmarks", label: "Benchmarks", match: (path: string) => path.startsWith("/benchmarks") },
+  { href: "/#how-it-works", label: "How it works", match: () => false },
 ];
+
+function Brand() {
+  return (
+    <Link href="/" className="flex items-center gap-2.5 text-ink no-underline">
+      <HushWingMark size={26} />
+      <span className="hc-brand text-[17px] font-semibold tracking-[-0.03em]">HushCanary</span>
+    </Link>
+  );
+}
 
 function NavLinks({
   pathname,
   onNavigate,
+  stacked = false,
 }: {
   pathname: string;
   onNavigate?: () => void;
+  stacked?: boolean;
 }) {
   return (
-    <nav className="hc-rail-nav mt-11 flex flex-col gap-1" aria-label="Primary">
+    <nav
+      className={stacked ? "flex flex-col gap-1" : "hc-nav-links"}
+      aria-label="Primary"
+    >
       {NAV.map((item) => {
         const active = item.match(pathname);
         return (
@@ -30,54 +45,22 @@ function NavLinks({
             href={item.href}
             aria-current={active ? "page" : undefined}
             onClick={onNavigate}
+            className={stacked ? "rounded-lg px-3 py-2 text-sm font-medium text-ink-2" : undefined}
           >
-            <span className="font-mono text-[11px] text-ink-faint">{item.index}</span>
             {item.label}
           </Link>
         );
       })}
-      <a href={GITHUB_URL} target="_blank" rel="noreferrer" onClick={onNavigate}>
-        <span className="font-mono text-[11px] text-ink-faint">04</span>
+      <a
+        href={GITHUB_URL}
+        target="_blank"
+        rel="noreferrer"
+        onClick={onNavigate}
+        className={stacked ? "rounded-lg px-3 py-2 text-sm font-medium text-ink-2" : undefined}
+      >
         GitHub ↗
       </a>
     </nav>
-  );
-}
-
-function RunLedger() {
-  const rows = [
-    ["attack runs", "5"],
-    ["confirm at", "≥ 3 hits"],
-    ["control runs", "5"],
-    ["control hits", "0"],
-    ["decided by", "code"],
-  ];
-  return (
-    <div className="hc-rail-ledger">
-      <div className="hc-eyebrow mb-2">Run ledger</div>
-      {rows.map(([label, value]) => (
-        <div
-          key={label}
-          className="flex justify-between border-b border-dashed border-hairline py-1.5 font-mono text-[11.5px] text-ink-rail"
-        >
-          <span>{label}</span>
-          <b className="font-medium text-ink">{value}</b>
-        </div>
-      ))}
-      <div className="mt-4">
-        <ServerWakePill />
-      </div>
-    </div>
-  );
-}
-
-function Brand({ size = 30 }: { size?: number }) {
-  return (
-    <Link href="/" className="flex items-center gap-2.5 text-ink">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/brand/hushcanary-mark.svg" alt="" width={size} height={size} />
-      <span className="hc-brand text-[17px] font-semibold tracking-[-0.03em]">HushCanary</span>
-    </Link>
   );
 }
 
@@ -86,7 +69,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [openForPath, setOpenForPath] = useState<string | null>(null);
   const open = openForPath === pathname;
   const drawerId = useId();
-  const closeRef = useRef<HTMLButtonElement>(null);
+  const landing = pathname === "/";
+  const judge = pathname.startsWith("/judge");
 
   useEffect(() => {
     if (!open) return;
@@ -94,79 +78,79 @@ export function AppShell({ children }: { children: ReactNode }) {
       if (event.key === "Escape") setOpenForPath(null);
     };
     document.addEventListener("keydown", onKey);
-    closeRef.current?.focus();
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
-  const closeMenu = () => setOpenForPath(null);
-
   return (
     <ServerStatusProvider>
-      <div className="hc-shell">
-        <aside className="hc-rail">
-          <Brand />
-          <NavLinks pathname={pathname} />
-          <RunLedger />
-        </aside>
-        <div className="hc-mobilebar">
-          <Brand size={26} />
-          <div className="flex items-center gap-3">
-            <ServerWakePill compact />
-            <button
-              type="button"
-              className="rounded-control border border-hairline-strong px-2.5 py-1.5 text-sm text-ink"
-              aria-label="Open navigation"
-              aria-expanded={open}
-              aria-controls={drawerId}
-              onClick={() => setOpenForPath(pathname)}
-            >
-              Menu
-            </button>
-          </div>
-        </div>
-        {open ? (
-          <div className="fixed inset-0 z-40 lg:hidden">
-            <button
-              type="button"
-              className="absolute inset-0 bg-[#090E1A]/70"
-              aria-label="Close navigation"
-              onClick={closeMenu}
-            />
-            <div
-              id={drawerId}
-              role="dialog"
-              aria-modal="true"
-              aria-label="Navigation"
-              className="absolute inset-y-0 left-0 flex w-[min(86vw,320px)] flex-col bg-rail p-6"
-            >
-              <div className="mb-6 flex items-center justify-between">
-                <Brand size={26} />
-                <button
-                  ref={closeRef}
-                  type="button"
-                  className="text-sm text-ink-muted"
-                  onClick={closeMenu}
-                >
-                  Close
-                </button>
+      <div
+        className="hc-shell"
+        data-page={landing ? "landing" : "app"}
+        data-surface={judge ? "judge" : "default"}
+      >
+        <header className="hc-nav">
+          <div className="hc-nav-inner">
+            <Brand />
+            <NavLinks pathname={pathname} />
+            <div className="hc-nav-right">
+              <div className="hidden sm:block">
+                <ServerWakePill />
               </div>
-              <NavLinks pathname={pathname} onNavigate={closeMenu} />
-              <div className="mt-auto">
-                <RunLedger />
+              <div className="sm:hidden">
+                <ServerWakePill compact />
               </div>
+              <Link href="/judge" className="hc-btn hc-btn-primary hc-nav-cta h-10 px-4 text-sm">
+                Try Live Judge →
+              </Link>
+              <button
+                type="button"
+                className="rounded-lg border border-hairline px-2.5 py-1.5 text-sm text-ink min-[901px]:hidden"
+                aria-label="Open navigation"
+                aria-expanded={open}
+                aria-controls={drawerId}
+                onClick={() => setOpenForPath(open ? null : pathname)}
+              >
+                Menu
+              </button>
             </div>
           </div>
+        </header>
+        {open ? (
+          <div
+            id={drawerId}
+            className="border-b border-hairline bg-white px-4 py-3 min-[901px]:hidden"
+          >
+            <NavLinks pathname={pathname} stacked onNavigate={() => setOpenForPath(null)} />
+            <Link
+              href="/judge"
+              className="hc-btn hc-btn-primary mt-3 w-full"
+              onClick={() => setOpenForPath(null)}
+            >
+              Try Live Judge →
+            </Link>
+          </div>
         ) : null}
-        <div className="hc-main flex min-h-dvh flex-col">
-          <div className="flex-1">{children}</div>
-          <footer className="mt-12 flex min-h-12 flex-wrap items-center justify-between gap-3 border-t border-hairline py-4 text-[12px] text-ink-muted">
-            <span>HushCanary · BNB Privacy Hackathon — NEAR Intents track</span>
-            <span>Demo payouts use the MOCK rail — no real funds.</span>
-            <a href={GITHUB_URL} className="hover:text-ink">
-              GitHub
-            </a>
-          </footer>
-        </div>
+        <div className="hc-main">{children}</div>
+        <footer className="border-t border-hairline bg-white">
+          <div className="mx-auto flex w-[min(100%-32px,1180px)] flex-wrap items-center justify-between gap-4 py-6 text-[13px] text-ink-muted">
+            <Link href="/" className="flex items-center gap-2 text-ink no-underline">
+              <HushWingMark size={20} />
+              <span className="hc-brand font-semibold">HushCanary</span>
+            </Link>
+            <div className="flex flex-wrap items-center gap-4">
+              <Link href="/judge" className="hover:text-ink">
+                Live Judge
+              </Link>
+              <Link href="/benchmarks" className="hover:text-ink">
+                Benchmarks
+              </Link>
+              <a href={GITHUB_URL} target="_blank" rel="noreferrer" className="hover:text-ink">
+                GitHub ↗
+              </a>
+            </div>
+            <span>Demo uses labelled MOCK payout rail — no real funds move.</span>
+          </div>
+        </footer>
       </div>
     </ServerStatusProvider>
   );

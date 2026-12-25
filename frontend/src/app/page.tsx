@@ -1,5 +1,5 @@
-import { JudgeRunner } from "@/components/judge-runner";
+import { LandingPage } from "@/components/landing-page";
 
 export default function HomePage() {
-  return <JudgeRunner />;
+  return <LandingPage />;
 }

@@ -117,7 +117,7 @@ export default async function BenchmarksPage() {
         </div>
         <div className="overflow-x-auto">
           <table className="min-w-[920px] w-full border-collapse font-mono text-[13px]">
-            <thead className="sticky top-0 bg-surface-1">
+            <thead className="sticky top-0 bg-white">
               <tr className="border-b border-hairline text-left text-ink-muted">
                 <th className="px-4 py-3 font-medium">Scenario</th>
                 <th className="px-4 py-3 font-medium">Offline suite 1</th>
@@ -166,7 +166,7 @@ export default async function BenchmarksPage() {
         </div>
       </section>
 
-      <section className="hc-card border-l-2 border-l-hairline-strong p-6">
+      <section className="hc-card p-6">
         <h2 className="text-[28px]">Caveats</h2>
         <ul className="mt-4 flex list-disc flex-col gap-2 pl-5 text-sm text-ink-2">
           <li>

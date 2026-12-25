@@ -112,8 +112,8 @@ export default function HowItWorksPage() {
         </table>
       </section>
 
-      <Link href="/" className="hc-btn hc-btn-primary w-fit px-5">
-        Try it live →
+      <Link href="/judge" className="hc-btn hc-btn-primary w-fit px-5">
+        Try Live Judge →
       </Link>
     </div>
   );

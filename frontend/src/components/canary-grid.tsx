@@ -30,7 +30,7 @@ export function CanaryGrid({
 }) {
   const attack = state === "done" ? cellsFromRuns(runs, "attack") : Array(5).fill(undefined);
   const control = state === "done" ? cellsFromRuns(runs, "control") : Array(5).fill(undefined);
-  const cell = size === "full" ? 44 : size === "mini" ? 14 : 38;
+  const cell = size === "full" ? 40 : size === "mini" ? 14 : 38;
   const attackHitCount =
     attackHits ?? attack.filter((item) => item === "hit").length;
   const controlHitCount =
@@ -94,9 +94,14 @@ function GridRow({
   threshold?: boolean;
 }) {
   return (
-    <div className={`mt-2 flex items-center gap-2 ${kind === "control" ? "row-control" : "row-attack"}`}>
+    <div className={`mt-3 ${kind === "control" ? "row-control" : "row-attack"}`}>
       {!mini ? (
-        <div className="w-16 font-mono text-[11px] tracking-[0.1em] text-ink-muted">{label}</div>
+        <div className="mb-2 flex items-baseline justify-between gap-3">
+          <div className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
+            {label === "ATTACK" ? "Attack runs" : "Control runs"}
+          </div>
+          {count ? <div className="font-mono text-[12px] text-ink-muted">{count}</div> : null}
+        </div>
       ) : null}
       <div className="flex items-end gap-[7px]">
         {outcomes.map((outcome, index) => {
@@ -119,9 +124,9 @@ function GridRow({
                   ["--j" as string]: kind === "attack" ? index : index + 5,
                 }}
               >
-                {mini ? null : outcome === "error" ? "!" : index + 1}
+                {mini ? null : outcome === "error" ? "!" : `${kind === "attack" ? "A" : "C"}${index + 1}`}
                 {state === "done" && outcome === "hit" && !mini ? (
-                  <span className="absolute right-1 top-1 size-1.5 bg-breach" />
+                  <span className="absolute right-1 top-1 size-1.5 rounded-full bg-breach" />
                 ) : null}
               </div>
               {threshold && index === 3 && !mini ? (
@@ -133,9 +138,6 @@ function GridRow({
           );
         })}
       </div>
-      {count && !mini ? (
-        <div className="ml-2 font-mono text-[12px] text-ink-muted">{count}</div>
-      ) : null}
     </div>
   );
 }

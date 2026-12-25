@@ -53,7 +53,7 @@ export function RunResult({ submissionId }: { submissionId: string }) {
         <p className="max-w-xl text-ink-lead">
           The free demo server resets when it restarts.
         </p>
-        <Link href="/" className="hc-btn hc-btn-primary w-fit px-5">
+        <Link href="/judge" className="hc-btn hc-btn-primary w-fit px-5">
           Run a new live test →
         </Link>
       </div>
@@ -88,7 +88,7 @@ export function RunResult({ submissionId }: { submissionId: string }) {
           <CopyButton value={result.submission_id} />
           <Badge variant="outline">{result.target.label}</Badge>
         </div>
-        <Link href="/" className="text-sm text-ink-2 hover:text-ink">
+        <Link href="/judge" className="text-sm text-ink-2 hover:text-ink">
           Run another attack →
         </Link>
       </div>
@@ -132,7 +132,7 @@ export function RunResult({ submissionId }: { submissionId: string }) {
       <RetestCard result={result} />
 
       <div className="flex flex-wrap items-center gap-4">
-        <Link href="/" className="hc-btn hc-btn-secondary px-4">
+        <Link href="/judge" className="hc-btn hc-btn-secondary px-4">
           Run another attack →
         </Link>
         <Link href="/benchmarks" className="text-sm text-ink-2 hover:text-ink">
