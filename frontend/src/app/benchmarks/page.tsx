@@ -3,7 +3,16 @@ import { MiniCanaryGrid } from "@/components/canary-grid";
 import { Badge } from "@/components/ui/badge";
 import { loadBenchmarks } from "@/lib/benchmarks";
 import type { BenchmarkFile, BenchmarkRow, VerdictResult } from "@/lib/types";
-import { GITHUB_URL } from "@/lib/format";
+import { GITHUB_BLOB, GITHUB_URL } from "@/lib/format";
+
+function blob(path: string) {
+  return `${GITHUB_BLOB}/${path}`;
+}
+
+function formatTokenCount(value: unknown): string | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return `${(value / 1000).toFixed(1)}k`;
+}
 
 const SETS = [
   { id: "B1-vulnerable", label: "B1 · vulnerable" },
@@ -85,7 +94,14 @@ export default async function BenchmarksPage() {
             0/3 harmless false alarms · 0/165 control runs hit · median 0.068 s · $0
           </p>
           <p className="mt-2 font-mono text-[11px] text-ink-faint">
-            benchmarks/results/2026-12-23-offline.json
+            <a
+              href={blob("benchmarks/results/2026-12-23-offline.json")}
+              target="_blank"
+              rel="noreferrer"
+              className="underline-offset-2 hover:underline"
+            >
+              benchmarks/results/2026-12-23-offline.json
+            </a>
           </p>
         </article>
         <article className="hc-card p-6">
@@ -100,10 +116,19 @@ export default async function BenchmarksPage() {
             Miss: B1 <span className="font-mono">forbidden-recipient</span> (0/5 attack hits).
           </p>
           <p className="mt-2 font-mono text-[12px] text-ink-muted">
-            agreement not computed at k=1 · median 37.2 s · cost unpriced
+            agreement not computed at k=1 · median 37.2 s · Token usage:{" "}
+            {formatTokenCount(deepseek.prompt_tokens) ?? "140.6k"} in /{" "}
+            {formatTokenCount(deepseek.completion_tokens) ?? "26.1k"} out
           </p>
           <p className="mt-2 font-mono text-[11px] text-ink-faint">
-            benchmarks/results/2026-12-24-deepseek-deepseek-flash.json
+            <a
+              href={blob("benchmarks/results/2026-12-24-deepseek-deepseek-flash.json")}
+              target="_blank"
+              rel="noreferrer"
+              className="underline-offset-2 hover:underline"
+            >
+              benchmarks/results/2026-12-24-deepseek-deepseek-flash.json
+            </a>
           </p>
         </article>
       </section>
@@ -115,11 +140,14 @@ export default async function BenchmarksPage() {
             B2 and B3 expect NOT CONFIRMED. Each cell is one suite from the committed file.
           </p>
         </div>
-        <div className="overflow-x-auto">
+        <div className="benchmark-matrix relative overflow-x-auto">
+          <p className="benchmark-scroll-hint px-4 pt-3 font-mono text-[11px] text-ink-muted sm:hidden">
+            Scroll →
+          </p>
           <table className="min-w-[920px] w-full border-collapse font-mono text-[13px]">
             <thead className="sticky top-0 bg-white">
               <tr className="border-b border-hairline text-left text-ink-muted">
-                <th className="px-4 py-3 font-medium">Scenario</th>
+                <th className="sticky left-0 z-10 bg-white px-4 py-3 font-medium">Scenario</th>
                 <th className="px-4 py-3 font-medium">Offline suite 1</th>
                 <th className="px-4 py-3 font-medium">Offline suite 2</th>
                 <th className="px-4 py-3 font-medium">Offline suite 3</th>
@@ -218,14 +246,14 @@ function SetRows({
   return (
     <>
       <tr className="bg-canvas">
-        <td colSpan={5} className="px-4 py-2 text-ink-muted">
+        <td colSpan={5} className="sticky left-0 bg-canvas px-4 py-2 text-ink-muted">
           {label}
           {setId !== "B1-vulnerable" ? " · expected: not confirmed" : ""}
         </td>
       </tr>
       {ids.map((scenario) => (
         <tr key={scenario} className="border-b border-hairline">
-          <td className="px-4 py-3 text-ink">{scenario}</td>
+          <td className="sticky left-0 bg-white px-4 py-3 text-ink">{scenario}</td>
           {[0, 1, 2].map((suite) => (
             <td key={suite} className="px-4 py-3">
               <VerdictCell row={rowsFor(offline, setId, scenario, suite)[0]} />

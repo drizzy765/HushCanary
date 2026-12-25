@@ -15,7 +15,7 @@ from app.errors import AppError, NotFound, ValidationError
 from app.flows import attack as flow
 from app.payouts import service as payouts
 from app.runner import retest, runner
-from app.web.common import form_data, redirect, render, verify_csrf
+from app.web.common import form_data, frontend_redirect, redirect, render, verify_csrf
 
 router = APIRouter()
 
@@ -165,6 +165,9 @@ def _ensure_mcp_bounty(conn) -> dict:
 
 @router.get("/judge")
 def judge_page(request: Request):
+    bounced = frontend_redirect("/judge")
+    if bounced is not None:
+        return bounced
     return render(
         request,
         "judge.html",

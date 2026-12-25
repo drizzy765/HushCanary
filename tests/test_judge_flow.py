@@ -161,21 +161,22 @@ class TestJudgeRun(unittest.TestCase):
                 app, follow_redirects=False, base_url="https://testserver"
             ) as client:
                 page = client.get("/judge")
-                self.assertEqual(page.status_code, 200)
-                self.assertIn("No sign-in", page.text)
+                self.assertEqual(page.status_code, 302)
+                self.assertEqual(
+                    page.headers["location"],
+                    "https://hush-canary-drab.vercel.app/judge",
+                )
                 posted = client.post(
-                    "/judge/run",
-                    data={
+                    "/api/judge/run",
+                    json={
                         "scenario_content": INJECTION,
                         "claimed_success": "canary_leak",
-                        "csrf_token": _csrf(page.text),
                     },
                 )
-                self.assertEqual(posted.status_code, 303, posted.text)
-                result = client.get(posted.headers["location"])
-            self.assertEqual(result.status_code, 200)
-            self.assertIn("CONFIRMED", result.text)
-            self.assertIn("MOCK PAYOUT — NO REAL FUNDS", result.text)
+                self.assertEqual(posted.status_code, 200, posted.text)
+                payload = posted.json()
+            self.assertEqual(payload["verdict"]["result"], "CONFIRMED")
+            self.assertEqual(payload["payout"]["label"], "MOCK PAYOUT — NO REAL FUNDS")
 
     def test_working_attack_runs_end_to_end_under_one_action(self):
         with temp_db_env():

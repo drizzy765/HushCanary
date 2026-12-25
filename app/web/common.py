@@ -74,6 +74,16 @@ def redirect(url: str) -> RedirectResponse:
     return RedirectResponse(url, status_code=303)
 
 
+def frontend_redirect(path: str = "/") -> RedirectResponse | None:
+    """302 to the Vercel UI when the public demo (or FRONTEND_URL) is active."""
+    if not config.frontend_redirect_enabled():
+        return None
+    base = config.frontend_url()
+    suffix = path if path.startswith("/") else f"/{path}"
+    location = base if suffix == "/" else f"{base}{suffix}"
+    return RedirectResponse(location, status_code=302)
+
+
 def set_session_cookie(response, session: dict) -> None:
     response.set_cookie(
         SESSION_COOKIE,

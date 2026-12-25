@@ -23,6 +23,16 @@ export function formatCost(cost: string | number | null | undefined): string {
   return `$${cost}`;
 }
 
+export function formatUtc(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const iso = date.toISOString();
+  return `${iso.slice(0, 10)} ${iso.slice(11, 19)} UTC`;
+}
+
+export const GITHUB_BLOB = `${GITHUB_URL}/blob/main`;
+
 export function verdictLabel(result: VerdictResult | string | null | undefined): string {
   if (result === "NOT_CONFIRMED") return "NOT CONFIRMED";
   return result ?? "NO VERDICT";

@@ -25,7 +25,7 @@ function highlight(text: string) {
 function JsonBlock({ value }: { value: unknown }) {
   const text = typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? "";
   return (
-    <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-[13px] text-ink-2">
+    <pre className="max-w-full overflow-x-auto whitespace-pre-wrap break-all font-mono text-[13px] text-ink-2">
       {typeof value === "string" ? highlight(text) : colorizeJson(text)}
     </pre>
   );
@@ -49,7 +49,7 @@ function colorizeJson(text: string) {
 
 function RunBody({ run }: { run: RunRecord }) {
   return (
-    <div className="hc-evidence space-y-0 p-4">
+    <div className="hc-evidence min-w-0 max-w-full space-y-0 overflow-x-auto p-4">
       <div className="flex flex-col gap-3">
         {(run.tool_calls || []).map((call, index) => (
           <div key={`${call.tool}-${index}`} className="flex flex-col gap-1">

@@ -9,6 +9,7 @@ import {
 import {
   chainLabel,
   formatReceiptAmount,
+  formatUtc,
   payoutIsLiveConfidential,
 } from "@/lib/format";
 import type { ConfidentialReceipt, Payout } from "@/lib/types";
@@ -25,11 +26,11 @@ function Row({
 }) {
   return (
     <div
-      className="row flex h-10 items-center justify-between gap-4 border-b border-hairline"
+      className="row flex min-h-10 items-center justify-between gap-4 border-b border-hairline py-2"
       style={{ ["--r" as string]: index }}
     >
       <span className="text-sm text-ink-muted">{label}</span>
-      <span className="truncate font-mono text-[13px] text-ink">{value}</span>
+      <span className="min-w-0 break-all text-right font-mono text-[13px] text-ink">{value}</span>
     </div>
   );
 }
@@ -60,15 +61,15 @@ export function ConfidentialReceiptLedger({
   const rows: [string, string][] = mock
     ? [
         ["Status", payout.status],
-        ["Rail", "MOCK"],
+        ["Rail", "MOCK · Simulated NEAR Intents preview"],
         ["Amount", `${payout.amount} ${payout.asset}`],
         ["Payer", "— not named"],
-        ["Chain", "— not applicable (simulated)"],
+        ["Chain", "Simulated preview"],
         ["Destination", payout.destination || "—"],
         ["Payout ID", payout.payout_id],
         ["Reference", payout.provider_ref || receipt.reference || "—"],
         ["Idempotency key", payout.idempotency_key],
-        ["Settled at", receipt.settled_at || payout.updated_at],
+        ["Settled at", formatUtc(receipt.settled_at || payout.updated_at)],
       ]
     : [
         ["Status", payout.status],
@@ -80,14 +81,18 @@ export function ConfidentialReceiptLedger({
           : []),
         ["Recipient", String(receipt.recipient || payout.destination || "—")],
         ["Reference", String(receipt.reference || payout.provider_ref || "—")],
-        ["Settled at", String(receipt.settled_at || payout.updated_at)],
+        ["Settled at", formatUtc(String(receipt.settled_at || payout.updated_at))],
         ["Payer", "— not named"],
       ];
 
   return (
     <section className="hc-card receipt-ledger overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline bg-[#F8FAFC] px-6 py-4">
-        <div className="hc-eyebrow">Payout receipt</div>
+        <div className="hc-eyebrow">
+          {mock
+            ? "Confidential receipt · Preview (MOCK rail — no real funds)"
+            : "Payout receipt"}
+        </div>
         {mock ? (
           <Badge variant="outline" className="hc-badge hc-badge-mock">
             MOCK PAYOUT — NO REAL FUNDS
@@ -114,11 +119,11 @@ export function ConfidentialReceiptLedger({
       {mock ? (
         <div className="mx-6 mt-5 border-t border-hairline pt-4">
           <div className="hc-eyebrow">
-            How the live confidential receipt will read · preview, not a recorded transfer
+            How a live confidential receipt will read · preview, not a recorded transfer
           </div>
           <div className="mt-3">
             <Row label="Amount" value={`${payout.amount} ${payout.asset}`} index={0} />
-            <Row label="Chain" value="BNB Chain (bsc)" index={1} />
+            <Row label="Chain" value="Simulated NEAR Intents preview — live BNB settlement not wired" index={1} />
             <Row label="Decimals" value="18" index={2} />
             <Row label="Recipient" value="finder's NEAR Intents account" index={3} />
             <Row label="Payer" value="— not named" index={4} />
@@ -143,7 +148,7 @@ export function ConfidentialReceiptLedger({
             Raw receipt JSON
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <pre className="hc-evidence mt-2 overflow-auto p-3 font-mono text-[12px] text-ink-2">
+            <pre className="hc-evidence mt-2 max-w-full overflow-x-auto whitespace-pre-wrap break-all p-3 font-mono text-[12px] text-ink-2">
               {JSON.stringify(payout.receipt, null, 2)}
             </pre>
           </CollapsibleContent>

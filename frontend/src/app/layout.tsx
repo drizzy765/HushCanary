@@ -26,10 +26,23 @@ const mono = Geist_Mono({
   display: "swap",
 });
 
+const TITLE = "HushCanary — bounties paid only when the attack reproduces";
+const DESCRIPTION =
+  "Submit an attack against a practice agent or MCP toy. Code decides whether it reproduced. Demo payouts use the labelled MOCK rail.";
+
 export const metadata: Metadata = {
-  title: "HushCanary — bounties paid only when the attack reproduces",
-  description:
-    "Submit an attack against a practice agent or MCP toy. Code decides whether it reproduced. Demo payouts use the labelled MOCK rail.",
+  title: TITLE,
+  description: DESCRIPTION,
+  openGraph: {
+    title: TITLE,
+    description: DESCRIPTION,
+    type: "website",
+  },
+  twitter: {
+    card: "summary",
+    title: TITLE,
+    description: DESCRIPTION,
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

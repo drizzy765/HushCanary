@@ -16,6 +16,7 @@ from app.runner import runner
 from app.verdict import rules
 from app.web.common import (
     form_data,
+    frontend_redirect,
     home_for,
     load_session,
     redirect,
@@ -38,6 +39,9 @@ def _page_session(request: Request):
 
 @router.get("/")
 def home(request: Request):
+    bounced = frontend_redirect("/")
+    if bounced is not None:
+        return bounced
     session = _page_session(request)
     return render(request, "index.html", session=session, rule_text=rules.rule_text())
 

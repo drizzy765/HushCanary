@@ -36,10 +36,29 @@ def _https_client():
     return TestClient(app, follow_redirects=False, base_url="https://testserver")
 
 
+def _csrf_from_remaining_html(client: TestClient) -> str:
+    client.get("/judge/runs/missing-demo-run")
+    token = client.cookies.get("hc_csrf")
+    assert token, "expected CSRF cookie from a remaining HTML route"
+    return token
+
+
 def _login_new(client: TestClient, tmp, email: str, role: str, name: str) -> str:
     page = client.get("/login")
     assert page.status_code == 200
     token = _csrf(page.text)
+    return _finish_login_new(client, tmp, email, role, name, token)
+
+
+def _login_new_without_login_html(client: TestClient, tmp, email: str, role: str, name: str) -> str:
+    return _finish_login_new(
+        client, tmp, email, role, name, _csrf_from_remaining_html(client)
+    )
+
+
+def _finish_login_new(
+    client: TestClient, tmp, email: str, role: str, name: str, token: str
+) -> str:
     started = client.post("/auth/email/start", data={"email": email, "csrf_token": token})
     assert started.status_code == 303, started.text
     link = last_magic_link(tmp)
@@ -117,8 +136,11 @@ class TestWebFlow(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.json(), {"status": "ok", "stage": "demo"})
                 page = client.get("/judge")
-                self.assertEqual(page.status_code, 200)
-                self.assertIn("No sign-in", page.text)
+                self.assertEqual(page.status_code, 302)
+                self.assertEqual(
+                    page.headers["location"],
+                    "https://hush-canary-drab.vercel.app/judge",
+                )
 
     def test_render_external_url_fills_the_public_base_when_unset(self):
         with temp_db_env():
@@ -361,12 +383,16 @@ class TestSessionCookies(unittest.TestCase):
             self.assertTrue(config.is_demo())
             self.assertTrue(config.session_cookie_secure())
             with _https_client() as setup:
-                _login_new(setup, tmp, "owner@example.test", "owner", "Owner One")
+                _login_new_without_login_html(setup, tmp, "owner@example.test", "owner", "Owner One")
             with _https_client() as client:
                 page = client.get("/login")
+                self.assertEqual(page.status_code, 302)
                 started = client.post(
                     "/auth/email/start",
-                    data={"email": "owner@example.test", "csrf_token": _csrf(page.text)},
+                    data={
+                        "email": "owner@example.test",
+                        "csrf_token": _csrf_from_remaining_html(client),
+                    },
                 )
                 self.assertEqual(started.status_code, 303)
                 verified = client.get(last_magic_link(tmp))
