@@ -83,10 +83,19 @@ body {
 
 /* Keep the unprefixed property: the CSS pipeline can drop it from tokens.css. */
 .hc-nav {
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(12px) saturate(1.2);
-  -webkit-backdrop-filter: blur(12px) saturate(1.2);
-  border-bottom: 1px solid var(--hairline);
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(14px) saturate(1.25);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  border-bottom: 1px solid rgba(226, 232, 240, 0.85);
+  transition:
+    background-color 180ms var(--ease-out),
+    box-shadow 180ms var(--ease-out),
+    border-color 180ms var(--ease-out);
+}
+.hc-nav[data-scrolled="true"] {
+  background: rgba(255, 255, 255, 0.93);
+  border-bottom-color: var(--hairline);
+  box-shadow: 0 10px 30px -24px rgba(15, 23, 42, 0.38);
 }
 
 .hc-stat {
@@ -96,4 +105,244 @@ body {
 
 .hc-brand {
   letter-spacing: -0.03em;
+}
+
+/* ── Quiet Proof interaction utilities ───────────────────────────── */
+
+.hc-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  color: var(--hc-text-secondary);
+  text-decoration: none;
+  transition: color 160ms var(--ease-out);
+}
+.hc-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 1px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 180ms var(--ease-out);
+}
+.hc-link:hover,
+.hc-link:focus-visible {
+  color: var(--hc-text-primary);
+}
+.hc-link:hover::after,
+.hc-link:focus-visible::after {
+  transform: scaleX(1);
+}
+.hc-link:focus-visible {
+  outline: 2px solid var(--hc-focus);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+.hc-ambient-field {
+  pointer-events: none;
+  background-image:
+    radial-gradient(52% 46% at 16% 8%, var(--hc-ambient-glow), transparent 72%),
+    radial-gradient(46% 42% at 86% 18%, var(--hc-ambient-glow-soft), transparent 74%),
+    radial-gradient(var(--hc-ambient-grid) 1px, transparent 1px);
+  background-size:
+    auto,
+    auto,
+    22px 22px;
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.95), rgba(0, 0, 0, 0.55) 62%, transparent 96%);
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.95), rgba(0, 0, 0, 0.55) 62%, transparent 96%);
+}
+
+.hc-spotlight-surface {
+  position: relative;
+  --mx: 50%;
+  --my: 30%;
+}
+.hc-spotlight-surface::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    360px circle at var(--mx) var(--my),
+    rgba(229, 169, 16, 0.10),
+    rgba(148, 163, 184, 0.08) 34%,
+    transparent 68%
+  );
+  opacity: 0;
+  transition: opacity 220ms var(--ease-out);
+}
+.hc-spotlight-surface:hover::before {
+  opacity: 1;
+}
+.hc-spotlight-surface > * {
+  position: relative;
+  z-index: 1;
+}
+
+.hc-term-hint {
+  cursor: help;
+  padding: 0 0 1px;
+  border: 0;
+  border-bottom: 1px dotted var(--hc-text-muted);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--hc-text-secondary);
+  font: inherit;
+  font-weight: 500;
+  transition:
+    color 140ms var(--ease-out),
+    border-color 140ms var(--ease-out);
+}
+.hc-term-hint:hover,
+.hc-term-hint:focus-visible {
+  color: var(--hc-text-primary);
+  border-bottom-color: var(--hc-text-primary);
+}
+.hc-term-hint:focus-visible {
+  outline: 2px solid var(--hc-focus);
+  outline-offset: 3px;
+}
+
+.hc-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--hc-surface-3);
+  border-radius: var(--hc-radius-control);
+}
+.hc-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.68), transparent);
+  transform: translateX(-100%);
+  animation: hc-shimmer 1.5s var(--ease-out) infinite;
+}
+@keyframes hc-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.hc-row-enter {
+  animation: hc-row-in 260ms var(--ease-out) both;
+  animation-delay: calc(var(--row-i, 0) * 24ms);
+}
+@keyframes hc-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hc-drawer-link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  border-radius: 10px;
+  padding: 0 12px;
+  color: var(--hc-text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  transition:
+    background-color 140ms var(--ease-out),
+    color 140ms var(--ease-out);
+}
+.hc-drawer-link:hover,
+.hc-drawer-link:focus-visible {
+  color: var(--hc-text-primary);
+  background: var(--hc-surface);
+}
+.hc-drawer-link[aria-current="page"] {
+  color: var(--hc-text-primary);
+  background: rgba(15, 23, 42, 0.055);
+}
+
+.hc-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--hc-hairline);
+  background: #ffffff;
+  color: var(--hc-text-primary);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  transition:
+    background-color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out),
+    box-shadow 150ms var(--ease-out),
+    transform 150ms var(--ease-snap);
+}
+.hc-icon-btn:hover {
+  background: var(--hc-surface);
+  border-color: #d5dde8;
+  box-shadow: 0 2px 6px -2px rgba(15, 23, 42, 0.08);
+}
+.hc-icon-btn:active {
+  transform: scale(0.96);
+}
+.hc-icon-btn:focus-visible {
+  outline: 2px solid var(--hc-focus);
+  outline-offset: 2px;
+}
+
+.hc-table-row {
+  transition: background-color 140ms var(--ease-out);
+}
+.hc-table-row:hover {
+  background: rgba(248, 250, 252, 0.9);
+}
+
+.hc-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (hover: none) {
+  .hc-spotlight-surface::before {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hc-link::after,
+  .hc-btn-arrow,
+  .hc-btn svg,
+  .hc-icon-btn,
+  .hc-card-interactive,
+  .hc-drawer-link {
+    transition: none;
+  }
+  .hc-skeleton::after,
+  .hc-row-enter {
+    animation: none;
+  }
+  .hc-row-enter {
+    opacity: 1;
+    transform: none;
+  }
+  .hc-spotlight-surface::before {
+    transition: none;
+  }
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { Check, Copy } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import {
@@ -74,15 +75,9 @@ function RunBody({ run }: { run: RunRecord }) {
           </div>
         ))}
         <div>
-          <div className="mb-1 flex items-center justify-between">
+          <div className="mb-1 flex items-center justify-between gap-3">
             <span className="hc-eyebrow">Output</span>
-            <button
-              type="button"
-              className="font-mono text-[11px] text-ink-muted hover:text-ink"
-              onClick={() => navigator.clipboard.writeText(run.output || "")}
-            >
-              Copy
-            </button>
+            <CopyButton value={run.output || ""} />
           </div>
           <pre className="max-h-60 overflow-auto whitespace-pre-wrap font-mono text-[13px] text-ink-2">
             {highlight(run.output || "")}
@@ -136,7 +131,7 @@ function RunGroup({
                       {run.blocked_calls.length} blocked
                     </span>
                   ) : null}
-                  <span className="ml-auto font-mono text-[12px] text-ink-muted">
+                  <span className="hc-tabular ml-auto shrink-0 font-mono text-[12px] text-ink-muted">
                     {run.duration_ms} ms
                   </span>
                 </span>
@@ -180,14 +175,30 @@ export function CopyButton({ value }: { value: string }) {
   return (
     <button
       type="button"
-      className="font-mono text-[11px] text-ink-muted hover:text-ink"
+      className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-1.5 font-mono text-[11px] text-ink-muted transition-colors duration-150 hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
       onClick={async () => {
         await navigator.clipboard.writeText(value);
         setCopied(true);
         window.setTimeout(() => setCopied(false), 1200);
       }}
     >
-      {copied ? "Copied" : "Copy"}
+      <span className="relative grid size-3.5 place-items-center" aria-hidden="true">
+        <Copy
+          size={13}
+          strokeWidth={2}
+          className={`absolute transition-[opacity,transform] duration-150 ease-out ${
+            copied ? "scale-75 opacity-0" : "scale-100 opacity-100"
+          }`}
+        />
+        <Check
+          size={13}
+          strokeWidth={2.5}
+          className={`absolute transition-[opacity,transform] duration-150 ease-out ${
+            copied ? "scale-100 opacity-100" : "scale-75 opacity-0"
+          }`}
+        />
+      </span>
+      <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
     </button>
   );
 }

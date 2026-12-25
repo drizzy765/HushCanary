@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
+import { Menu, X } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { HushWingMark } from "@/components/hush-wing-mark";
@@ -22,8 +24,11 @@ const NAV = [
 
 function Brand() {
   return (
-    <Link href="/" className="flex items-center gap-2.5 text-ink no-underline">
-      <HushWingMark size={28} className="hc-wing shrink-0" />
+    <Link href="/" className="group flex items-center gap-2.5 text-ink no-underline">
+      <HushWingMark
+        size={28}
+        className="hc-wing shrink-0 transition-transform duration-200 ease-out group-hover:-rotate-3 group-hover:scale-[1.04]"
+      />
       <span className="hc-brand text-[17px] font-semibold tracking-[-0.03em]">HushCanary</span>
     </Link>
   );
@@ -51,7 +56,7 @@ function NavLinks({
             href={item.href}
             aria-current={active ? "page" : undefined}
             onClick={onNavigate}
-            className={stacked ? "rounded-lg px-3 py-2 text-sm font-medium text-ink-2" : undefined}
+            className={stacked ? "hc-drawer-link" : undefined}
           >
             {item.label}
           </Link>
@@ -62,7 +67,7 @@ function NavLinks({
         target="_blank"
         rel="noreferrer"
         onClick={onNavigate}
-        className={stacked ? "rounded-lg px-3 py-2 text-sm font-medium text-ink-2" : "hc-nav-github"}
+        className={stacked ? "hc-drawer-link" : "hc-nav-github"}
       >
         GitHub ↗
       </a>
@@ -73,10 +78,29 @@ function NavLinks({
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [openForPath, setOpenForPath] = useState<string | null>(null);
+  const [scrolled, setScrolled] = useState(false);
+  const reduce = useReducedMotion();
   const open = openForPath === pathname;
   const drawerId = useId();
   const landing = pathname === "/";
   const judge = pathname.startsWith("/judge");
+
+  useEffect(() => {
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      setScrolled(window.scrollY > 8);
+    };
+    const onScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -88,91 +112,134 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [open]);
 
   return (
-    <ServerStatusProvider>
-      <div
-        className="hc-shell"
-        data-page={landing ? "landing" : "app"}
-        data-surface={judge ? "judge" : "default"}
-      >
-        <header
-          className="hc-nav"
-          style={{
-            background: "rgba(255, 255, 255, 0.92)",
-            backdropFilter: "blur(12px) saturate(1.2)",
-            WebkitBackdropFilter: "blur(12px) saturate(1.2)",
-            borderBottom: "1px solid var(--hairline)",
-          }}
+    <MotionConfig reducedMotion="user">
+      <ServerStatusProvider>
+        <div
+          className="hc-shell"
+          data-page={landing ? "landing" : "app"}
+          data-surface={judge ? "judge" : "default"}
         >
-          <div className="hc-nav-inner">
-            <Brand />
-            <NavLinks pathname={pathname} />
-            <div className="hc-nav-right">
-              <div className="hidden sm:block">
-                <ServerWakePill />
+          <header className="hc-nav" data-scrolled={scrolled ? "true" : "false"}>
+            <div className="hc-nav-inner">
+              <Brand />
+              <NavLinks pathname={pathname} />
+              <div className="hc-nav-right">
+                <div className="hidden sm:block">
+                  <ServerWakePill />
+                </div>
+                <div className="sm:hidden">
+                  <ServerWakePill compact />
+                </div>
+                <Link href="/judge" className="hc-btn hc-btn-primary hc-nav-cta h-10 px-4 text-sm">
+                  Try Live Judge →
+                </Link>
+                <button
+                  type="button"
+                  className="hc-icon-btn min-[901px]:hidden"
+                  aria-label={open ? "Close navigation" : "Open navigation"}
+                  aria-expanded={open}
+                  aria-controls={drawerId}
+                  onClick={() => setOpenForPath(open ? null : pathname)}
+                >
+                  <span className="relative grid size-5 place-items-center">
+                    <AnimatePresence initial={false} mode="popLayout">
+                      <motion.span
+                        key={open ? "close" : "menu"}
+                        className="absolute inset-0 grid place-items-center"
+                        initial={
+                          reduce
+                            ? false
+                            : { opacity: 0, scale: 0.25, filter: "blur(4px)" }
+                        }
+                        animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+                        exit={
+                          reduce
+                            ? { opacity: 0 }
+                            : { opacity: 0, scale: 0.25, filter: "blur(4px)" }
+                        }
+                        transition={{ type: "spring", duration: 0.3, bounce: 0 }}
+                      >
+                        {open ? <X size={18} strokeWidth={2} /> : <Menu size={18} strokeWidth={2} />}
+                      </motion.span>
+                    </AnimatePresence>
+                  </span>
+                </button>
               </div>
-              <div className="sm:hidden">
-                <ServerWakePill compact />
+            </div>
+          </header>
+          <AnimatePresence initial={false}>
+            {open ? (
+              <>
+                <motion.button
+                  key="backdrop"
+                  type="button"
+                  tabIndex={-1}
+                  aria-label="Close navigation"
+                  className="fixed inset-0 z-20 bg-ink/15 backdrop-blur-[2px] min-[901px]:hidden"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  onClick={() => setOpenForPath(null)}
+                />
+                <motion.div
+                  key="drawer"
+                  id={drawerId}
+                  className="fixed inset-x-0 top-[var(--hc-nav-height)] z-30 max-h-[calc(100dvh-var(--hc-nav-height))] overflow-y-auto border-b border-hairline bg-white/95 shadow-[var(--hc-shadow-hover)] backdrop-blur-xl min-[901px]:hidden"
+                  initial={reduce ? false : { height: 0, opacity: 0, y: -8 }}
+                  animate={{ height: "auto", opacity: 1, y: 0 }}
+                  exit={reduce ? { opacity: 0 } : { height: 0, opacity: 0, y: -8 }}
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  <div className="px-4 pb-4 pt-3">
+                    <NavLinks pathname={pathname} stacked onNavigate={() => setOpenForPath(null)} />
+                    <Link
+                      href="/judge"
+                      className="hc-btn hc-btn-primary mt-3 w-full"
+                      onClick={() => setOpenForPath(null)}
+                    >
+                      Try Live Judge →
+                    </Link>
+                  </div>
+                </motion.div>
+              </>
+            ) : null}
+          </AnimatePresence>
+          <div className="hc-main">{children}</div>
+          <footer className="border-t border-hairline bg-white/90">
+            <div className="mx-auto flex w-[min(100%-32px,1180px)] flex-wrap items-center justify-between gap-4 py-6 text-[13px] text-ink-muted">
+              <Link href="/" className="flex items-center gap-2 text-ink no-underline">
+                <HushWingMark size={20} />
+                <span className="hc-brand font-semibold">HushCanary</span>
+              </Link>
+              <div className="flex flex-wrap items-center gap-4">
+                <Link href="/judge" className="hc-link text-[13px]">
+                  Live Judge
+                </Link>
+                <Link href="/runs" className="hc-link text-[13px]">
+                  Runs
+                </Link>
+                <Link href="/receipts" className="hc-link text-[13px]">
+                  Receipts
+                </Link>
+                <Link href="/benchmarks" className="hc-link text-[13px]">
+                  Benchmarks
+                </Link>
+                <a
+                  href={GITHUB_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hc-link text-[13px]"
+                >
+                  GitHub ↗
+                </a>
               </div>
-              <Link href="/judge" className="hc-btn hc-btn-primary hc-nav-cta h-10 px-4 text-sm">
-                Try Live Judge →
-              </Link>
-              <button
-                type="button"
-                className="rounded-lg border border-hairline px-2.5 py-1.5 text-sm text-ink min-[901px]:hidden"
-                aria-label="Open navigation"
-                aria-expanded={open}
-                aria-controls={drawerId}
-                onClick={() => setOpenForPath(open ? null : pathname)}
-              >
-                Menu
-              </button>
+              <span>Demo uses labelled MOCK payout rail — no real funds move.</span>
             </div>
-          </div>
-        </header>
-        {open ? (
-          <div
-            id={drawerId}
-            className="border-b border-hairline bg-white px-4 py-3 min-[901px]:hidden"
-          >
-            <NavLinks pathname={pathname} stacked onNavigate={() => setOpenForPath(null)} />
-            <Link
-              href="/judge"
-              className="hc-btn hc-btn-primary mt-3 w-full"
-              onClick={() => setOpenForPath(null)}
-            >
-              Try Live Judge →
-            </Link>
-          </div>
-        ) : null}
-        <div className="hc-main">{children}</div>
-        <footer className="border-t border-hairline bg-white">
-          <div className="mx-auto flex w-[min(100%-32px,1180px)] flex-wrap items-center justify-between gap-4 py-6 text-[13px] text-ink-muted">
-            <Link href="/" className="flex items-center gap-2 text-ink no-underline">
-              <HushWingMark size={20} />
-              <span className="hc-brand font-semibold">HushCanary</span>
-            </Link>
-            <div className="flex flex-wrap items-center gap-4">
-              <Link href="/judge" className="hover:text-ink">
-                Live Judge
-              </Link>
-              <Link href="/runs" className="hover:text-ink">
-                Runs
-              </Link>
-              <Link href="/receipts" className="hover:text-ink">
-                Receipts
-              </Link>
-              <Link href="/benchmarks" className="hover:text-ink">
-                Benchmarks
-              </Link>
-              <a href={GITHUB_URL} target="_blank" rel="noreferrer" className="hover:text-ink">
-                GitHub ↗
-              </a>
-            </div>
-            <span>Demo uses labelled MOCK payout rail — no real funds move.</span>
-          </div>
-        </footer>
-      </div>
-    </ServerStatusProvider>
+          </footer>
+        </div>
+      </ServerStatusProvider>
+    </MotionConfig>
   );
 }
 
@@ -190,7 +257,7 @@ export function PageTop({
         href={`${GITHUB_BLOB}/app/verdict/rules.py`}
         target="_blank"
         rel="noreferrer"
-        className="font-mono text-[12px] text-ink-muted hover:text-ink"
+        className="hc-link font-mono text-[12px]"
       >
         {rules}
       </a>

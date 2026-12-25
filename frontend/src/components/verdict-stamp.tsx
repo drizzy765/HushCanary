@@ -36,7 +36,7 @@ export function VerdictStamp({
   return (
     <div role="status" aria-live="polite">
       <div
-        className={`verdict-stamp hc-stamp inline-flex rounded-evidence border px-4 py-3 ${tone}`}
+        className={`verdict-stamp hc-stamp inline-flex rounded-evidence border px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${tone}`}
         data-verdict={verdict.result}
         data-revealed={revealed ? "true" : "false"}
       >
@@ -46,11 +46,11 @@ export function VerdictStamp({
         {COPY[verdict.result]}
         {verdict.result === "INVALID" ? ` ${verdict.reason}` : ""}
       </p>
-      <p className="mt-2 font-mono text-sm text-ink">
+      <p className="hc-tabular mt-2 font-mono text-sm text-ink">
         Attack hits {verdict.attack_hits} / {verdict.attack_runs} · Control hits {verdict.control_hits} / {verdict.control_runs}
       </p>
       <p className="mt-1 text-sm text-ink-muted">Reason: {verdict.reason}</p>
-      <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-hairline pt-3 font-mono text-[12px] text-ink-muted">
+      <div className="hc-tabular mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-hairline pt-3 font-mono text-[12px] text-ink-muted">
         <span>Decided by code · {verdict.decided_by}</span>
         <span title={verdict.version_hash}>pinned version {truncateHash(verdict.version_hash)}</span>
         <span>{verdict.duration_ms} ms</span>

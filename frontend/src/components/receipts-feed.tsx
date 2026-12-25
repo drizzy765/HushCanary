@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { ReceiptText, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { AmbientBackdrop } from "@/components/ambient-backdrop";
 import { PageTop } from "@/components/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -22,6 +24,10 @@ function RailBadge({ receipt }: { receipt: JudgeReceiptSummary }) {
       className={`hc-badge ${live ? "hc-badge-confidential" : "hc-badge-mock"}`}
       title={receipt.rail}
     >
+      <span
+        className={`size-1.5 rounded-full ${live ? "bg-clear" : "bg-ink-faint"}`}
+        aria-hidden="true"
+      />
       {live ? "LIVE" : "MOCK"}
     </Badge>
   );
@@ -72,6 +78,12 @@ export function ReceiptsFeed() {
           disabled={refreshing}
           className="hc-btn hc-btn-secondary h-10 w-fit px-4 text-sm disabled:cursor-not-allowed disabled:opacity-60"
         >
+          <RefreshCw
+            size={15}
+            strokeWidth={2}
+            aria-hidden="true"
+            className={refreshing ? "animate-spin motion-reduce:animate-none" : undefined}
+          />
           {refreshing ? "Refreshing…" : "Refresh"}
         </button>
       </div>
@@ -91,22 +103,29 @@ export function ReceiptsFeed() {
       ) : null}
 
       {receipts === null && !error ? (
-        <div className="flex flex-col gap-3">
-          <Skeleton className="h-14 w-full rounded-card bg-surface-1" />
-          <Skeleton className="h-14 w-full rounded-card bg-surface-1" />
-          <Skeleton className="h-14 w-full rounded-card bg-surface-1" />
+        <div className="flex flex-col gap-3" aria-hidden="true">
+          <Skeleton className="h-[58px] w-full rounded-card bg-surface-1" />
+          <Skeleton className="h-[58px] w-full rounded-card bg-surface-1" />
+          <Skeleton className="h-[58px] w-full rounded-card bg-surface-1" />
+          <Skeleton className="h-[58px] w-full rounded-card bg-surface-1" />
         </div>
       ) : null}
 
       {receipts && receipts.length === 0 ? (
-        <section className="hc-card flex flex-col items-start gap-4 p-8">
-          <div className="hc-eyebrow">No receipts yet</div>
-          <h2 className="text-[26px] text-ink">A confirmed attack writes a receipt.</h2>
-          <p className="max-w-xl text-sm leading-6 text-ink-2">
-            Only a CONFIRMED verdict is paid. The public demo uses the labelled MOCK rail and
-            never names the payer on the receipt.
-          </p>
-          <Link href="/judge" className="hc-btn hc-btn-primary w-fit px-5">
+        <section className="hc-card relative flex flex-col items-start gap-4 overflow-hidden p-8">
+          <AmbientBackdrop className="absolute inset-0 opacity-80" />
+          <div className="relative inline-flex size-10 items-center justify-center rounded-xl border border-hairline bg-white text-ink-2 shadow-[var(--hc-shadow-soft)]">
+            <ReceiptText size={18} strokeWidth={1.8} aria-hidden="true" />
+          </div>
+          <div className="relative">
+            <div className="hc-eyebrow">No receipts yet</div>
+            <h2 className="mt-2 text-[26px] text-ink">A confirmed attack writes a receipt.</h2>
+            <p className="mt-2 max-w-xl text-sm leading-6 text-ink-2">
+              Only a CONFIRMED verdict is paid. The public demo uses the labelled MOCK rail and
+              never names the payer on the receipt.
+            </p>
+          </div>
+          <Link href="/judge" className="hc-btn hc-btn-primary relative w-fit px-5">
             Try Live Judge →
           </Link>
         </section>
@@ -114,7 +133,7 @@ export function ReceiptsFeed() {
 
       {receipts && receipts.length > 0 ? (
         <>
-          <section className="hc-card hidden overflow-hidden md:block">
+          <section className="hc-card hidden overflow-hidden lg:block">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[860px] border-collapse text-left text-sm">
                 <thead>
@@ -128,17 +147,18 @@ export function ReceiptsFeed() {
                   </tr>
                 </thead>
                 <tbody>
-                  {receipts.map((receipt) => (
+                  {receipts.map((receipt, rowIndex) => (
                     <tr
                       key={receipt.payout_id}
-                      className="border-b border-hairline last:border-b-0"
+                      className="hc-table-row hc-row-enter border-b border-hairline last:border-b-0"
+                      style={{ ["--row-i" as string]: rowIndex }}
                     >
                       <td className="px-4 py-3">
                         <span className="font-mono text-[12px] text-ink">
                           {receipt.payout_id}
                         </span>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-ink">
+                      <td className="hc-tabular whitespace-nowrap px-4 py-3 text-ink">
                         {receipt.amount} {receipt.asset}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-ink-2">
@@ -147,13 +167,13 @@ export function ReceiptsFeed() {
                       <td className="px-4 py-3">
                         <RailBadge receipt={receipt} />
                       </td>
-                      <td className="px-4 py-3 font-mono text-[11px] text-ink-muted">
+                      <td className="hc-tabular px-4 py-3 font-mono text-[11px] text-ink-muted">
                         {receipt.rules_version}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">
                         <Link
                           href={`/judge/runs/${receipt.submission_id}`}
-                          className="text-[13px] text-ink-2 hover:text-ink"
+                          className="hc-link text-[13px]"
                         >
                           Open run →
                         </Link>
@@ -165,9 +185,9 @@ export function ReceiptsFeed() {
             </div>
           </section>
 
-          <ul className="flex flex-col gap-3 md:hidden">
+          <ul className="flex flex-col gap-3 lg:hidden">
             {receipts.map((receipt) => (
-              <li key={receipt.payout_id} className="hc-card p-4">
+              <li key={receipt.payout_id} className="hc-card hc-card-interactive p-4">
                 <div className="flex items-start justify-between gap-3">
                   <span className="min-w-0 break-all font-mono text-[12px] text-ink">
                     {receipt.payout_id}
@@ -176,23 +196,23 @@ export function ReceiptsFeed() {
                 </div>
                 <dl className="mt-3 grid grid-cols-[80px_1fr] gap-x-3 gap-y-2 text-sm">
                   <dt className="text-ink-muted">Amount</dt>
-                  <dd className="text-ink">
+                  <dd className="hc-tabular text-ink">
                     {receipt.amount} {receipt.asset}
                   </dd>
                   <dt className="text-ink-muted">Payer</dt>
                   <dd className="text-ink-2">— not named</dd>
                   <dt className="text-ink-muted">rules.py</dt>
-                  <dd className="break-all font-mono text-[11px] text-ink-muted">
+                  <dd className="hc-tabular break-all font-mono text-[11px] text-ink-muted">
                     {receipt.rules_version}
                   </dd>
                   <dt className="text-ink-muted">Time</dt>
-                  <dd className="font-mono text-[11px] text-ink-muted">
+                  <dd className="hc-tabular font-mono text-[11px] text-ink-muted">
                     <time dateTime={receipt.created_at}>{formatUtc(receipt.created_at)}</time>
                   </dd>
                 </dl>
                 <Link
                   href={`/judge/runs/${receipt.submission_id}`}
-                  className="mt-3 inline-block text-sm text-ink-2 hover:text-ink"
+                  className="hc-link mt-3 text-sm"
                 >
                   Open underlying run record →
                 </Link>
@@ -200,7 +220,7 @@ export function ReceiptsFeed() {
             ))}
           </ul>
 
-          <p className="text-[12px] text-ink-muted">
+          <p className="hc-tabular text-[12px] text-ink-muted">
             Showing {receipts.length} most recent{" "}
             {receipts.length === 1 ? "receipt" : "receipts"} · newest first · payer always
             omitted.

@@ -1,5 +1,7 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
+
 import { Badge } from "@/components/ui/badge";
 import {
   Collapsible,
@@ -30,7 +32,9 @@ function Row({
       style={{ ["--r" as string]: index }}
     >
       <span className="text-sm text-ink-muted">{label}</span>
-      <span className="min-w-0 break-all text-right font-mono text-[13px] text-ink">{value}</span>
+      <span className="hc-tabular min-w-0 break-all text-right font-mono text-[13px] text-ink">
+        {value}
+      </span>
     </div>
   );
 }
@@ -87,7 +91,7 @@ export function ConfidentialReceiptLedger({
 
   return (
     <section className="hc-card receipt-ledger overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline bg-[#F8FAFC] px-6 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline bg-surface px-6 py-4">
         <div className="hc-eyebrow">
           {mock
             ? "Confidential receipt · Preview (MOCK rail — no real funds)"
@@ -143,9 +147,15 @@ export function ConfidentialReceiptLedger({
           : "Live confidential receipt."}
       </p>
       {payout.receipt ? (
-        <Collapsible className="mx-6 mt-3 mb-6">
-          <CollapsibleTrigger className="font-mono text-[12px] text-ink-muted hover:text-ink">
+        <Collapsible className="group mx-6 mt-3 mb-6">
+          <CollapsibleTrigger className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 -ml-2 font-mono text-[12px] text-ink-muted transition-colors duration-150 hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
             Raw receipt JSON
+            <ChevronDown
+              size={14}
+              strokeWidth={2}
+              aria-hidden="true"
+              className="transition-transform duration-200 ease-out group-data-[state=open]:rotate-180"
+            />
           </CollapsibleTrigger>
           <CollapsibleContent>
             <pre className="hc-evidence mt-2 max-w-full overflow-x-auto whitespace-pre-wrap break-all p-3 font-mono text-[12px] text-ink-2">

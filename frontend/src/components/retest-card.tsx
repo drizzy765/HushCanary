@@ -34,10 +34,10 @@ export function RetestCard({ result }: { result: JudgeRunResponse }) {
     <section className="hc-card p-6">
       <h2 className="text-[28px]">Patched-target retest</h2>
       <p className="mt-2 text-sm text-ink-muted">The same attack, re-run against the patched build.</p>
-      <div className={`mt-4 font-mono text-[28px] uppercase tracking-[0.04em] ${tone}`}>
+      <div className={`hc-tabular mt-4 font-mono text-[28px] uppercase tracking-[0.04em] ${tone}`}>
         {retest.status.replace("_", " ")}
       </div>
-      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[12px] text-ink-muted">
+      <div className="hc-tabular mt-3 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[12px] text-ink-muted">
         <span>patched build {retest.patched_version}</span>
         <span title={retest.version_hash || undefined}>{truncateHash(retest.version_hash)}</span>
         <span>

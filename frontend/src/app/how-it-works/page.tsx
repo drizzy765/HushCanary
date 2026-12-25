@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { PageTop } from "@/components/app-shell";
 import { CanaryGrid } from "@/components/canary-grid";
+import { Reveal } from "@/components/reveal";
 
 const FLOW = [
   "Owner registers a target and funds the reward.",
@@ -23,6 +24,7 @@ export default function HowItWorksPage() {
         Code decides. The payout stays quiet.
       </h1>
 
+      <Reveal>
       <section className="hc-card p-6">
         <h2 className="text-[28px]">The frozen rule</h2>
         <div className="mt-4">
@@ -39,6 +41,7 @@ export default function HowItWorksPage() {
           or harness error is INVALID. Decided by code, never a model.
         </p>
       </section>
+      </Reveal>
 
       <section>
         <h2 className="text-[28px]">Decided by code, never a model.</h2>
@@ -48,12 +51,17 @@ export default function HowItWorksPage() {
         </p>
       </section>
 
+      <Reveal>
       <section>
         <h2 className="text-[28px]">Flow</h2>
-        <ol className="mt-4 flex flex-col gap-3">
+        <ol className="mt-5 flex flex-col gap-4 border-l border-hairline pl-6">
           {FLOW.map((step, index) => (
-            <li key={step} className="flex gap-4">
-              <span className="font-mono text-[12px] text-ink-faint">
+            <li
+              key={step}
+              className="hc-row-enter relative flex items-start"
+              style={{ ["--row-i" as string]: index }}
+            >
+              <span className="hc-tabular absolute -left-9 flex size-6 items-center justify-center rounded-full border border-hairline bg-white font-mono text-[10px] text-ink-muted shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                 {String(index + 1).padStart(2, "0")}
               </span>
               <span className="text-ink-2">{step}</span>
@@ -61,6 +69,7 @@ export default function HowItWorksPage() {
           ))}
         </ol>
       </section>
+      </Reveal>
 
       <section>
         <h2 className="text-[28px]">Targets</h2>
@@ -71,6 +80,7 @@ export default function HowItWorksPage() {
         </p>
       </section>
 
+      <Reveal>
       <section className="hc-card p-6">
         <h2 className="text-[28px]">Privacy, stated exactly</h2>
         <p className="mt-3 text-ink-2">
@@ -82,9 +92,12 @@ export default function HowItWorksPage() {
           hash-chained audit log are the mitigations.
         </p>
       </section>
+      </Reveal>
 
-      <section className="hc-card overflow-x-auto p-6">
+      <Reveal>
+      <section className="hc-card overflow-hidden p-6">
         <h2 className="text-[28px]">How we differ</h2>
+        <div className="mt-4 overflow-x-auto">
         <table className="mt-4 w-full min-w-[640px] border-collapse text-sm">
           <thead>
             <tr className="border-b border-hairline text-left text-ink-muted">
@@ -93,15 +106,15 @@ export default function HowItWorksPage() {
             </tr>
           </thead>
           <tbody className="text-ink-2">
-            <tr className="border-b border-hairline">
+            <tr className="hc-table-row border-b border-hairline">
               <td className="py-3 pr-4">Ulysses</td>
               <td className="py-3">Smart-contract targets; payout not confidential.</td>
             </tr>
-            <tr className="border-b border-hairline">
+            <tr className="hc-table-row border-b border-hairline">
               <td className="py-3 pr-4">SealedBounty</td>
               <td className="py-3">An LLM judge scores report prose.</td>
             </tr>
-            <tr>
+            <tr className="hc-table-row">
               <td className="py-3 pr-4">HushCanary</td>
               <td className="py-3">
                 AI-agent and MCP targets, a reproduced attack, a code verdict, and a confidential
@@ -110,7 +123,9 @@ export default function HowItWorksPage() {
             </tr>
           </tbody>
         </table>
+        </div>
       </section>
+      </Reveal>
 
       <Link href="/judge" className="hc-btn hc-btn-primary w-fit px-5">
         Try Live Judge →

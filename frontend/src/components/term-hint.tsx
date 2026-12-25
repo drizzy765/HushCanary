@@ -20,7 +20,7 @@ export function TermHint({
       <TooltipTrigger asChild>
         <button
           type="button"
-          className="cursor-help border-b border-dotted border-ink-muted bg-transparent p-0 font-medium text-ink-2"
+          className="hc-term-hint"
         >
           {term}
         </button>

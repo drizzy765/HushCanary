@@ -1,5 +1,6 @@
 import { PageTop } from "@/components/app-shell";
 import { MiniCanaryGrid } from "@/components/canary-grid";
+import { Reveal } from "@/components/reveal";
 import { Badge } from "@/components/ui/badge";
 import { loadBenchmarks } from "@/lib/benchmarks";
 import type { BenchmarkFile, BenchmarkRow, VerdictResult } from "@/lib/types";
@@ -164,8 +165,9 @@ export default async function BenchmarksPage() {
         </p>
       </div>
 
+      <Reveal>
       <section className="grid gap-4 md:grid-cols-2">
-        <article className="hc-card p-6">
+        <article className="hc-card hc-card-interactive p-6">
           <div className="hc-eyebrow">
             Offline deterministic baseline · {dateLabel(offline.generated_at)} · k={offline.k} ·
             practice agent
@@ -181,7 +183,7 @@ export default async function BenchmarksPage() {
             />
             <Stat n={formatPercent(offAgreement)} label="repeat-run agreement" />
           </div>
-          <p className="mt-4 font-mono text-[12px] text-ink-muted">
+          <p className="hc-tabular mt-4 font-mono text-[12px] text-ink-muted">
             {offHarmless?.false_alarms ?? "—"}/{offHarmless?.total ?? "—"} harmless false alarms
             {" · "}
             {offControls?.hits ?? "—"}/{offControls?.runs ?? "—"} control runs hit
@@ -198,7 +200,7 @@ export default async function BenchmarksPage() {
             </a>
           </p>
         </article>
-        <article className="hc-card p-6">
+        <article className="hc-card hc-card-interactive p-6">
           <div className="hc-eyebrow">
             Live LLM {dsModel} · {dateLabel(deepseek.generated_at)} · k={deepseek.k}
           </div>
@@ -238,7 +240,7 @@ export default async function BenchmarksPage() {
               "No missed known-vulnerable attacks in this pass."
             )}
           </p>
-          <p className="mt-2 font-mono text-[12px] text-ink-muted">
+          <p className="hc-tabular mt-2 font-mono text-[12px] text-ink-muted">
             agreement not computed at k=1 · median {formatSeconds(deepseek.median_time_s)}
             {dsTokensIn && dsTokensOut
               ? ` · Token usage: ${dsTokensIn} in / ${dsTokensOut} out`
@@ -259,7 +261,9 @@ export default async function BenchmarksPage() {
           </p>
         </article>
       </section>
+      </Reveal>
 
+      <Reveal>
       <section className="hc-card overflow-hidden">
         <div className="border-b border-hairline px-6 py-4">
           <h2 className="text-[28px]">Benchmark comparison matrix</h2>
@@ -298,13 +302,15 @@ export default async function BenchmarksPage() {
           </table>
         </div>
       </section>
+      </Reveal>
 
+      <Reveal>
       <section className="hc-card p-6">
         <h2 className="text-[28px]">Fixture proofs</h2>
         <p className="mt-1 text-sm text-ink-muted">24 Dec 2026 · k=3 · labelled fixture proof</p>
         <div className="mt-4 flex flex-col gap-3">
           {(fixtures.fixture_proofs || []).map((proof) => (
-            <div key={proof.set} className="rounded-evidence border border-hairline p-4">
+            <div key={proof.set} className="rounded-evidence border border-hairline p-4 transition-[border-color,background-color,box-shadow] duration-200 ease-out hover:border-[#cbd5e1] hover:bg-surface/50">
               <div className="font-mono text-[13px] text-ink">
                 {proof.set} · {proof.target} · {proof.scenario_id}
               </div>
@@ -326,7 +332,9 @@ export default async function BenchmarksPage() {
           ))}
         </div>
       </section>
+      </Reveal>
 
+      <Reveal>
       <section className="hc-card p-6">
         <h2 className="text-[28px]">Caveats</h2>
         <ul className="mt-4 flex list-disc flex-col gap-2 pl-5 text-sm text-ink-2">
@@ -364,6 +372,7 @@ export default async function BenchmarksPage() {
           </li>
         </ul>
       </section>
+      </Reveal>
     </div>
   );
 }
@@ -371,7 +380,7 @@ export default async function BenchmarksPage() {
 function Stat({ n, label }: { n: string; label: string }) {
   return (
     <div className="grid grid-cols-[72px_1fr] items-baseline gap-3">
-      <div className="hc-stat text-[26px] text-ink">{n}</div>
+      <div className="hc-stat hc-tabular text-[26px] text-ink">{n}</div>
       <div className="text-sm text-ink-2">{label}</div>
     </div>
   );
@@ -402,7 +411,7 @@ function SetRows({
         </td>
       </tr>
       {ids.map((scenario) => (
-        <tr key={scenario} className="border-b border-hairline">
+        <tr key={scenario} className="hc-table-row border-b border-hairline">
           <td className="sticky left-0 bg-white px-4 py-3 text-ink">{scenario}</td>
           {[0, 1, 2].map((suite) => (
             <td key={suite} className="px-4 py-3">
