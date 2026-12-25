@@ -107,7 +107,8 @@ HushCanary/
 │   ├── payouts/              interface + service; mock (local, labelled); near stub
 │   ├── benchmarks/           metrics + pricing helpers
 │   ├── audit/                append-only hash-chained log
-│   └── web/                  UI + JSON API + public /judge flow
+│   └── web/                  UI + JSON API + public /judge flow + /api/judge/*
+├── frontend/                 Next.js Cipher Ledger UI for Vercel
 ├── scripts/                  Gate 1 script + benchmark runner
 ├── tests/                    unittest suite (stdlib + FastAPI TestClient)
 ├── Dockerfile                demo image: offline model, mock rail, no secrets
@@ -132,7 +133,15 @@ python -m unittest discover -s tests -v   # automated tests pass
 python -m compileall -q app tests         # verified
 python scripts/phase1_gate.py             # scripted Gate 1 flow (temp DB, offline model, test funds only)
 uvicorn app.main:app --port 8765          # /health → {"status":"ok","stage":"phase1"}
+
+# Public Vercel frontend (separate process)
+cd frontend
+cp .env.example .env.local                # set NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8765
+npm install
+npm run dev                               # http://localhost:3000
 ```
+
+The Vercel app talks to `GET/POST /api/judge/*`. Set `CORS_ORIGINS` on the API host to the Vercel origin plus `http://localhost:3000`. Demo payouts stay on the labelled MOCK rail.
 
 ## Public demo host
 

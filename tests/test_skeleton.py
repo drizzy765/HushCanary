@@ -137,6 +137,7 @@ class TestEnvAndGitignore(unittest.TestCase):
                 "PAYOUT_RAIL=",
                 "APP_ENV=",
                 "DEMO_TRUST_PROXY=",
+                "CORS_ORIGINS=",
                 "NEAR_INTENTS_AGENT_API_KEY=",
                 "NEAR_INTENTS_AGENT_API_URL=",
                 "NEAR_OWNER_ACCOUNT_ID=",

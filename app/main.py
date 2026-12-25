@@ -12,11 +12,20 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from starlette.middleware.cors import CORSMiddleware
 
 from app import config, db
 from app.errors import AppError
 from app.web.common import render
+from app.web.judge import RateLimited
 from app.web.routes import router as web_router
+
+
+class JudgeCORSMiddleware(CORSMiddleware):
+    """CORS allowlist read per request so tests and deploys can set CORS_ORIGINS."""
+
+    def is_allowed_origin(self, origin: str) -> bool:
+        return origin in config.cors_origins()
 
 
 def prepare_runtime() -> None:
@@ -41,6 +50,15 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.include_router(web_router)
+app.add_middleware(
+    JudgeCORSMiddleware,
+    allow_origins=[],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept"],
+    allow_credentials=False,
+    expose_headers=["Retry-After"],
+    max_age=600,
+)
 
 
 @app.exception_handler(AppError)
@@ -48,7 +66,14 @@ async def app_error_handler(request: Request, exc: AppError):
     if request.url.path.startswith("/api/") or "application/json" in request.headers.get(
         "accept", ""
     ):
-        return JSONResponse({"detail": exc.message}, status_code=exc.status_code)
+        headers = {}
+        if isinstance(exc, RateLimited):
+            headers["Retry-After"] = str(exc.retry_after)
+        return JSONResponse(
+            {"detail": exc.message},
+            status_code=exc.status_code,
+            headers=headers,
+        )
     with db.connection() as conn:
         from app.web.common import load_session
 
@@ -61,6 +86,15 @@ async def app_error_handler(request: Request, exc: AppError):
         status_code=exc.status_code,
         status=exc.status_code,
     )
+
+
+@app.exception_handler(Exception)
+async def unhandled_error_handler(request: Request, exc: Exception):
+    if request.url.path.startswith("/api/") or "application/json" in request.headers.get(
+        "accept", ""
+    ):
+        return JSONResponse({"detail": "internal error"}, status_code=500)
+    raise exc
 
 
 @app.get("/health")
