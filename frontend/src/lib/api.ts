@@ -2,13 +2,17 @@ import type {
   ApiError,
   HealthResponse,
   JudgeConfig,
+  JudgeReceiptSummary,
+  JudgeReceiptsResponse,
   JudgeRunRequest,
   JudgeRunResponse,
+  JudgeRunsResponse,
+  JudgeRunSummary,
 } from "@/lib/types";
 
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ||
-  "http://127.0.0.1:8765";
+// Same-origin by default: Next.js rewrites /api/* and /health to the backend.
+// NEXT_PUBLIC_API_BASE_URL is only a fallback for local non-Next setups.
+export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") || "";
 
 export class JudgeApiError extends Error {
   status: number;
@@ -121,6 +125,38 @@ export async function fetchRun(submissionId: string): Promise<JudgeRunResponse> 
     );
   }
   return body as JudgeRunResponse;
+}
+
+export async function fetchRuns(limit = 50): Promise<JudgeRunSummary[]> {
+  const response = await fetch(
+    `${API_BASE}/api/judge/runs?limit=${encodeURIComponent(String(limit))}`,
+    { cache: "no-store" },
+  );
+  const body = await parseJson(response);
+  if (!response.ok) {
+    throw new JudgeApiError(
+      response.status,
+      detailFromBody(body, "Couldn't load verified runs."),
+    );
+  }
+  const runs = (body as JudgeRunsResponse | null)?.runs;
+  return Array.isArray(runs) ? runs : [];
+}
+
+export async function fetchReceipts(limit = 50): Promise<JudgeReceiptSummary[]> {
+  const response = await fetch(
+    `${API_BASE}/api/judge/receipts?limit=${encodeURIComponent(String(limit))}`,
+    { cache: "no-store" },
+  );
+  const body = await parseJson(response);
+  if (!response.ok) {
+    throw new JudgeApiError(
+      response.status,
+      detailFromBody(body, "Couldn't load confidential receipts."),
+    );
+  }
+  const receipts = (body as JudgeReceiptsResponse | null)?.receipts;
+  return Array.isArray(receipts) ? receipts : [];
 }
 
 export function cacheRun(result: JudgeRunResponse) {

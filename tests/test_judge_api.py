@@ -355,10 +355,17 @@ class TestJudgeApiBenchmarks(unittest.TestCase):
             self.assertEqual(response.headers.get("cache-control"), "public, max-age=3600")
             data = response.json()
             ids = [item["id"] for item in data["results"]]
-            self.assertEqual(ids, ["offline-baseline", "deepseek-k1", "b4-b5-fixtures"])
-            offline = data["results"][0]["data"]
-            self.assertIn("4/4", offline["headline_stat"])
-            fixtures = data["results"][2]["data"]
+            self.assertEqual(
+                ids,
+                ["offline-expanded", "offline-baseline", "deepseek-k1", "b4-b5-fixtures"],
+            )
+            expanded = data["results"][0]["data"]
+            self.assertIn("10/10", expanded["headline_stat"])
+            self.assertEqual(expanded["k"], 3)
+            self.assertEqual(expanded["scenario_count"], 30)
+            baseline = data["results"][1]["data"]
+            self.assertIn("4/4", baseline["headline_stat"])
+            fixtures = data["results"][3]["data"]
             self.assertTrue(fixtures["headline_stat"].startswith("0/0"))
             self.assertEqual(len(fixtures["fixture_proofs"]), 2)
 

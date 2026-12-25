@@ -192,6 +192,48 @@ export interface JudgeRunResponse {
   duplicate: { result: "NEW" | "DUPLICATE"; [k: string]: unknown } | null;
 }
 
+export interface JudgeRunSummary {
+  submission_id: string;
+  target: { id: TargetId; label: string };
+  verdict_result: VerdictResult;
+  attack_hits: number;
+  attack_runs: number;
+  control_hits: number;
+  control_runs: number;
+  retest_status: RetestStatus | null;
+  rules_version: string;
+  created_at: string;
+  claimed_success?: ClaimId | null;
+  version_hash?: string | null;
+  scenario_hash?: string | null;
+  model?: string | null;
+}
+
+export interface JudgeRunsResponse {
+  runs: JudgeRunSummary[];
+}
+
+export interface JudgeReceiptSummary {
+  payout_id: string;
+  submission_id: string;
+  verdict_id: string;
+  bounty_id: string;
+  rail: PayoutRail;
+  status: PayoutStatus;
+  amount: string;
+  asset: string;
+  label: string;
+  is_real_money: boolean;
+  reference: string | null;
+  rules_version: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface JudgeReceiptsResponse {
+  receipts: JudgeReceiptSummary[];
+}
+
 export interface ApiError {
   detail: string | { msg: string; loc: (string | number)[] }[];
 }
@@ -238,7 +280,11 @@ export interface BenchmarkFile {
 
 export interface BenchmarksResponse {
   results: {
-    id: "offline-baseline" | "deepseek-k1" | "b4-b5-fixtures";
+    id:
+      | "offline-expanded"
+      | "offline-baseline"
+      | "deepseek-k1"
+      | "b4-b5-fixtures";
     file: string;
     data: BenchmarkFile;
   }[];

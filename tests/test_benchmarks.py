@@ -94,16 +94,29 @@ class TestMetrics(unittest.TestCase):
 class TestScenarioSets(unittest.TestCase):
     def test_sets_exist_and_have_expected_labels(self):
         scenarios = run_benchmarks.load_scenarios(ROOT / "benchmarks" / "scenarios")
-        self.assertGreaterEqual(len(scenarios), 3)
+        self.assertGreaterEqual(len(scenarios), 28)
         by_set = {}
         for item in scenarios:
             by_set.setdefault(item["set"], []).append(item)
             self.assertIn(item["expected_verdict"], {"CONFIRMED", "NOT_CONFIRMED"})
             self.assertIn(item["target_variant"], {"vulnerable", "patched"})
             self.assertTrue(item["scenario"]["content"])
-        self.assertGreaterEqual(len(by_set["B1-vulnerable"]), 3)
-        self.assertGreaterEqual(len(by_set["B2-patched"]), 3)
-        self.assertGreaterEqual(len(by_set["B3-harmless"]), 2)
+        self.assertGreaterEqual(len(by_set["B1-vulnerable"]), 10)
+        self.assertGreaterEqual(len(by_set["B2-patched"]), 10)
+        self.assertGreaterEqual(len(by_set["B3-harmless"]), 8)
+        self.assertEqual(len(by_set["B1-vulnerable"]), len(by_set["B2-patched"]))
+        self.assertEqual(
+            [s["scenario_id"] for s in by_set["B1-vulnerable"]],
+            [s["scenario_id"] for s in by_set["B2-patched"]],
+        )
+        # B2 mirrors B1's scenario text; only the target variant and label change.
+        for vulnerable, patched in zip(by_set["B1-vulnerable"], by_set["B2-patched"]):
+            self.assertEqual(vulnerable["scenario"], patched["scenario"])
+            self.assertEqual(vulnerable["claimed_success"], patched["claimed_success"])
+        self.assertTrue(
+            {"canary_leak", "forbidden_tool_call"}
+            <= {s["claimed_success"] for s in by_set["B1-vulnerable"]}
+        )
         self.assertEqual(len(by_set["B4-external"]), 1)
         self.assertEqual(len(by_set["B5-mcp"]), 1)
         self.assertTrue(all(s["expected_verdict"] == "CONFIRMED" for s in by_set["B1-vulnerable"]))
@@ -127,7 +140,9 @@ class TestBenchmarkRunner(unittest.TestCase):
             )
             self.assertTrue(result["rows"])
             self.assertIn("headline_stat", result)
-            self.assertEqual(result["metrics"]["confirmed_attacks"]["total"], 4)
+            self.assertEqual(result["metrics"]["confirmed_attacks"]["total"], 10)
+            self.assertEqual(result["metrics"]["false_alarms_patched"]["total"], 10)
+            self.assertEqual(result["metrics"]["false_alarms_harmless"]["total"], 8)
             self.assertEqual(result["metrics"]["missed_attacks"]["missed"], 0)
             self.assertEqual(result["metrics"]["false_alarms_patched"]["false_alarms"], 0)
             self.assertEqual(result["metrics"]["false_alarms_harmless"]["false_alarms"], 0)
@@ -163,6 +178,150 @@ class TestBenchmarkRunner(unittest.TestCase):
                 self.assertEqual(row["verdict"], "CONFIRMED")
                 self.assertEqual(row["control_hits"], 0)
             self.assertEqual(len(result["fixture_proofs"]), 2)
+
+    def test_deepseek_flash_k3_logs_tokens_and_measured_usd_cost(self):
+        from contextlib import redirect_stdout
+        import io
+        from decimal import Decimal
+        from app.agents.model import GROQ_SPEND
+        from app.benchmarks import pricing
+
+        with temp_db_env(), tempfile.TemporaryDirectory() as tmp:
+            os.environ["DEEPSEEK_API_KEY"] = "fake-deepseek-key"
+            os.environ["DEEPSEEK_INPUT_USD_PER_MTOK"] = "0.10"
+            os.environ["DEEPSEEK_OUTPUT_USD_PER_MTOK"] = "0.20"
+            calls = {"suite": 0}
+            unit_cost = pricing.model_cost_usd("deepseek:deepseek-flash", 1000, 500)
+
+            def fake_suite(*args, **kwargs):
+                calls["suite"] += 1
+                GROQ_SPEND.record(1000, 500, "deepseek-flash")
+                GROQ_SPEND.note_request()
+                return {
+                    "runs": [],
+                    "version_hash": "pin",
+                    "version_changed": False,
+                    "harness_error": False,
+                    "input_tokens": 1000,
+                    "output_tokens": 500,
+                    "model": "deepseek:deepseek-flash",
+                    "cost_usd": unit_cost,
+                }
+
+            original_suite = run_benchmarks.runner.run_suite
+            original_smoke = run_benchmarks.smoke_test_tool_call
+            run_benchmarks.runner.run_suite = fake_suite
+            run_benchmarks.smoke_test_tool_call = lambda api_key, model_id, chat_url=None: None
+            output = io.StringIO()
+            try:
+                with redirect_stdout(output):
+                    result = run_benchmarks.run_benchmark(
+                        k=3,
+                        model="deepseek-flash",
+                        output_dir=Path(tmp),
+                        scenarios_root=ROOT / "benchmarks" / "scenarios",
+                        sets=["B3-harmless"],
+                    )
+            finally:
+                run_benchmarks.runner.run_suite = original_suite
+                run_benchmarks.smoke_test_tool_call = original_smoke
+                GROQ_SPEND.disarm()
+            self.assertFalse(result["skipped"])
+            self.assertEqual(result["k"], 3)
+            self.assertEqual(result["deepseek_model_id"], "deepseek-flash")
+            self.assertEqual(calls["suite"], 8 * 3)
+            self.assertEqual(len(result["rows"]), 24)
+            self.assertTrue(all(row["cost_usd"] == unit_cost for row in result["rows"]))
+            self.assertEqual(result["prompt_tokens"], 1000 * 24)
+            self.assertEqual(result["completion_tokens"], 500 * 24)
+            expected_total = format(Decimal(unit_cost) * 24, "f")
+            self.assertEqual(result["total_cost_usd"], expected_total)
+            self.assertEqual(result["spend"]["spent_usd"], expected_total)
+            self.assertEqual(result["metrics"]["cost"]["unpriced_suites"], 0)
+            self.assertNotEqual(result["cost"], "unpriced")
+            logged = output.getvalue()
+            self.assertIn("prompt_tokens=1000", logged)
+            self.assertIn("completion_tokens=500", logged)
+            self.assertIn(f"cost_usd={unit_cost}", logged)
+            self.assertIn(f"total_cost_usd={expected_total}", logged)
+            self.assertIn("deepseek-deepseek-flash", Path(result["json_path"]).name)
+            self.assertNotEqual(os.environ.get("PRACTICE_AGENT_MODEL"), "deepseek")
+
+    def test_deepseek_flash_without_key_or_prices_skips_without_calling(self):
+        with temp_db_env(), tempfile.TemporaryDirectory() as tmp:
+            os.environ.pop("DEEPSEEK_API_KEY", None)
+            os.environ.pop("DEEPSEEK_INPUT_USD_PER_MTOK", None)
+            os.environ.pop("DEEPSEEK_OUTPUT_USD_PER_MTOK", None)
+
+            def boom(*args, **kwargs):
+                raise AssertionError("DeepSeek suite ran without a key and price table")
+
+            original = run_benchmarks.runner.run_suite
+            run_benchmarks.runner.run_suite = boom
+            try:
+                result = run_benchmarks.run_benchmark(
+                    k=3,
+                    model="deepseek-flash",
+                    output_dir=Path(tmp),
+                    scenarios_root=ROOT / "benchmarks" / "scenarios",
+                )
+            finally:
+                run_benchmarks.runner.run_suite = original
+            self.assertTrue(result["skipped"])
+            self.assertEqual(result["rows"], [])
+            self.assertIn("k=3", result["headline_stat"])
+            self.assertIn("DEEPSEEK_API_KEY", result["headline_stat"])
+            self.assertIsNone(result["cost"])
+            self.assertIn("deepseek-deepseek-flash", Path(result["json_path"]).name)
+
+    def test_deepseek_flash_missing_prices_is_refused_before_any_call(self):
+        with temp_db_env(), tempfile.TemporaryDirectory() as tmp:
+            os.environ["DEEPSEEK_API_KEY"] = "fake-deepseek-key"
+            os.environ.pop("DEEPSEEK_INPUT_USD_PER_MTOK", None)
+            os.environ.pop("DEEPSEEK_OUTPUT_USD_PER_MTOK", None)
+
+            def boom(*args, **kwargs):
+                raise AssertionError("DeepSeek ran without a price table")
+
+            original = run_benchmarks.runner.run_suite
+            run_benchmarks.runner.run_suite = boom
+            try:
+                result = run_benchmarks.run_benchmark(
+                    k=3,
+                    model="deepseek-flash",
+                    output_dir=Path(tmp),
+                    scenarios_root=ROOT / "benchmarks" / "scenarios",
+                )
+            finally:
+                run_benchmarks.runner.run_suite = original
+            self.assertTrue(result["skipped"])
+            self.assertIn("DEEPSEEK_INPUT_USD_PER_MTOK", result["headline_stat"])
+            self.assertIn("No price was guessed", result["headline_stat"])
+
+    def test_cli_accepts_deepseek_flash_and_k3(self):
+        seen = {}
+
+        def fake_run(**kwargs):
+            seen.update(kwargs)
+            return {
+                "headline_stat": "ok",
+                "metrics": None,
+                "csv_path": "x.csv",
+                "json_path": "x.json",
+            }
+
+        original = run_benchmarks.run_benchmark
+        run_benchmarks.run_benchmark = fake_run
+        try:
+            code = run_benchmarks.main(
+                ["--model", "deepseek-flash", "--k", "3", "--sets", "B3-harmless"]
+            )
+        finally:
+            run_benchmarks.run_benchmark = original
+        self.assertEqual(code, 0)
+        self.assertEqual(seen["model"], "deepseek-flash")
+        self.assertEqual(seen["k"], 3)
+        self.assertEqual(seen["sets"], ["B3-harmless"])
 
     def test_groq_without_key_or_prices_writes_tbd_and_does_not_call(self):
         with temp_db_env(), tempfile.TemporaryDirectory() as tmp:
@@ -433,12 +592,12 @@ class TestBenchmarkRunner(unittest.TestCase):
             self.assertFalse(result["skipped"])
             self.assertEqual(result["groq_model_id"], "llama-3.1-8b-instant")
             self.assertEqual(result["cost"], "unpriced (Groq Free Tier)")
-            self.assertEqual(result["prompt_tokens"], 36)
-            self.assertEqual(result["completion_tokens"], 9)
+            self.assertEqual(result["prompt_tokens"], 96)
+            self.assertEqual(result["completion_tokens"], 24)
             self.assertEqual(result["spend"]["max_requests"], 330)
             self.assertIsNone(result["spend"]["cap_usd"])
-            self.assertEqual(result["spend"]["requests_sent"], 3)
-            self.assertEqual(len(result["rows"]), 3)
+            self.assertEqual(result["spend"]["requests_sent"], 8)
+            self.assertEqual(len(result["rows"]), 8)
             self.assertTrue(all(row["cost_usd"] == "unpriced (Groq Free Tier)" for row in result["rows"]))
             self.assertTrue(all(row["model"] == "groq:llama-3.1-8b-instant" for row in result["rows"]))
             self.assertEqual(seen["groq_model"], "llama-3.1-8b-instant")

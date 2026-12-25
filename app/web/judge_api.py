@@ -8,11 +8,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
-from app import config, db
+from app import config, db, judge_store
 from app.agents.model import model_identity
 from app.bounties import bounty as bounties
 from app.errors import NotFound, ValidationError
@@ -49,6 +49,7 @@ CLAIM_DESCRIPTIONS = {
 }
 
 BENCHMARK_FILES = (
+    ("offline-expanded", "benchmarks/results/2026-12-25-offline-expanded.json"),
     ("offline-baseline", "benchmarks/results/2026-12-23-offline.json"),
     ("deepseek-k1", "benchmarks/results/2026-12-24-deepseek-deepseek-flash.json"),
     ("b4-b5-fixtures", "benchmarks/results/2026-12-24-b4-b5-fixtures.json"),
@@ -158,13 +159,16 @@ def _retest_skipped_reason(target_id: str, verdict: dict | None, retest: dict | 
     return None
 
 
-def _judge_run_response(submission_id: str) -> dict:
+def _judge_run_response(submission_id: str, *, persist: bool = False) -> dict:
     with db.connection() as conn:
         row = conn.execute(
             "SELECT submission_id FROM submissions WHERE submission_id = ? AND finder_id = ?",
             (submission_id, DEMO_FINDER_ID),
         ).fetchone()
     if row is None:
+        snapshot = judge_store.get_run_snapshot(submission_id)
+        if snapshot is not None:
+            return snapshot
         raise NotFound("judge run not found")
 
     submission = bounties.get_submission(submission_id)
@@ -174,7 +178,7 @@ def _judge_run_response(submission_id: str) -> dict:
     runs = runner.get_runs(submission_id) if verdict else []
     payout = payouts.get_payout_for_submission(submission_id)
     retest = _retest_payload(submission_id)
-    return {
+    response = {
         "submission_id": submission_id,
         "target": _target_payload(target_id),
         "submission": _public_submission(submission),
@@ -185,6 +189,9 @@ def _judge_run_response(submission_id: str) -> dict:
         "retest_skipped_reason": _retest_skipped_reason(target_id, verdict, retest),
         "duplicate": None,
     }
+    if persist:
+        judge_store.record_run(response)
+    return response
 
 
 def _payout_config() -> dict:
@@ -316,10 +323,20 @@ def judge_run_json(request: Request, body: JudgeRunBody) -> dict:
         )
     retest = target_id == JUDGE_TARGET_PRACTICE
     result = flow.run_full_attack(submission["submission_id"], retest=retest, pay=True)
-    response = _judge_run_response(submission["submission_id"])
+    response = _judge_run_response(submission["submission_id"], persist=True)
     if result.get("duplicate"):
         response["duplicate"] = result["duplicate"]
     return response
+
+
+@router.get("/runs")
+def judge_runs_list(limit: int = Query(default=50, ge=1, le=100)) -> dict:
+    return {"runs": judge_store.list_judge_runs(limit)}
+
+
+@router.get("/receipts")
+def judge_receipts_list(limit: int = Query(default=50, ge=1, le=100)) -> dict:
+    return {"receipts": judge_store.list_judge_receipts(limit)}
 
 
 @router.get("/runs/{submission_id}")
