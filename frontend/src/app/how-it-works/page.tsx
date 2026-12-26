@@ -20,7 +20,7 @@ export default function HowItWorksPage() {
   return (
     <div className="flex flex-col gap-10 pb-8">
       <PageTop eyebrow="How the ledger works" />
-      <h1 className="hc-display max-w-3xl text-[34px] md:text-[40px]">
+      <h1 className="hc-display max-w-3xl text-[36px] md:text-[44px]">
         Code decides. The payout stays quiet.
       </h1>
 
@@ -71,7 +71,7 @@ export default function HowItWorksPage() {
               className="hc-row-enter relative flex items-start"
               style={{ ["--row-i" as string]: index }}
             >
-              <span className="hc-tabular absolute -left-9 flex size-6 items-center justify-center rounded-full border border-hairline bg-white font-mono text-[10px] text-ink-muted shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+              <span className="hc-tabular absolute -left-9 flex size-6 items-center justify-center rounded-full border border-hairline bg-pane font-mono text-[10px] text-ink-muted shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                 {String(index + 1).padStart(2, "0")}
               </span>
               <span className="text-ink-2">{step}</span>

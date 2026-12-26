@@ -217,7 +217,7 @@ export function JudgeRunner() {
     <Reveal className="flex flex-col gap-6 pb-8">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h1 className="hc-display text-[34px] text-ink md:text-[40px]">Live Judge</h1>
+          <h1 className="hc-display text-[36px] text-ink md:text-[44px]">Live Judge</h1>
           <p className="mt-2 max-w-2xl text-ink-2">
             Run one scenario against a demo target. Code scores five attacks and five controls.
           </p>
@@ -236,7 +236,7 @@ export function JudgeRunner() {
             </TermHint>
           </p>
         </div>
-        <div className="hc-tabular rounded-full border border-hairline bg-white px-3 py-1.5 font-mono text-[12px] text-ink-muted shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="hc-tabular rounded-full border border-hairline bg-pane px-3 py-1.5 font-mono text-[12px] text-ink-muted shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           CONFIRMED if attack hits ≥ 3 and control hits = 0
         </div>
       </div>
@@ -319,7 +319,7 @@ export function JudgeRunner() {
                 value={scenario}
                 onChange={(event) => setScenario(event.target.value)}
                 aria-invalid={tooLarge || Boolean(fieldError) || undefined}
-                className="min-h-[132px] resize-y bg-white font-mono text-[13px] leading-6"
+                className="min-h-[132px] resize-y bg-pane font-mono text-[13px] leading-6"
               />
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <span className="text-[12px] text-ink-muted">Preset chips:</span>
@@ -333,8 +333,8 @@ export function JudgeRunner() {
                       title={item.description}
                       className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                         active
-                          ? "border-[#0F172A] bg-[#0F172A] text-white shadow-[0_2px_6px_-2px_rgba(15,23,42,0.3)]"
-                          : "border-hairline bg-white text-ink-2 hover:border-[#cbd5e1] hover:text-ink"
+                          ? "border-ink bg-ink text-[var(--cta-ink)] shadow-[0_2px_6px_-2px_rgba(15,23,42,0.3)]"
+                          : "border-hairline bg-pane text-ink-2 hover:border-hairline-strong hover:text-ink"
                       }`}
                       onClick={() => applyPreset(item)}
                     >
@@ -358,9 +358,9 @@ export function JudgeRunner() {
                       type="button"
                       aria-pressed={selected}
                       onClick={() => setClaim(item.id)}
-                      className={`w-full min-w-0 rounded-xl border px-4 py-3 text-left transition-[border-color,background-color,box-shadow,transform] duration-180 ease-out hover:border-[#cbd5e1] hover:bg-white active:scale-[0.995] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
+                      className={`w-full min-w-0 rounded-xl border px-4 py-3 text-left transition-[border-color,background-color,box-shadow,transform] duration-180 ease-out hover:border-hairline-strong hover:bg-pane active:scale-[0.995] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                         selected
-                          ? "border-[#0F172A] bg-white shadow-[var(--hc-shadow-soft)]"
+                          ? "border-ink bg-pane shadow-[var(--hc-shadow-soft)]"
                           : "border-hairline bg-surface"
                       }`}
                     >
@@ -372,8 +372,8 @@ export function JudgeRunner() {
                         <span
                           className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border transition-[background-color,border-color,color,transform] duration-150 ease-out ${
                             selected
-                              ? "border-[#0F172A] bg-[#0F172A] text-white"
-                              : "border-hairline bg-white text-transparent"
+                              ? "border-ink bg-ink text-[var(--cta-ink)]"
+                              : "border-hairline bg-pane text-transparent"
                           }`}
                           aria-hidden="true"
                         >
@@ -444,7 +444,7 @@ export function JudgeRunner() {
           </div>
         </form>
 
-        <div className="min-w-0 bg-white p-5 sm:p-6">
+        <div className="min-w-0 bg-pane p-5 sm:p-6">
           <div className="text-sm font-medium text-ink">5+5 Canary Grid</div>
           <CanaryGrid
             state={gridState}

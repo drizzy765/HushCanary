@@ -140,7 +140,7 @@ export function ServerWakePill({ compact = false }: { compact?: boolean }) {
           : "Demo server: unreachable";
 
   return (
-    <div className="wake-pill flex items-center gap-2 whitespace-nowrap rounded-full border border-hairline bg-white/95 px-2.5 py-1 text-[12px] text-ink-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-[box-shadow,border-color,background-color] duration-150 ease-out hover:border-[#d5dde8] hover:shadow-[0_2px_6px_-2px_rgba(15,23,42,0.08)]" data-state={state}>
+    <div className="wake-pill flex items-center gap-2 whitespace-nowrap rounded-full border border-hairline bg-[color-mix(in_srgb,var(--pane)_95%,transparent)] px-2.5 py-1 text-[12px] text-ink-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-[box-shadow,border-color,background-color] duration-150 ease-out hover:border-hairline-strong hover:shadow-[0_2px_6px_-2px_rgba(15,23,42,0.08)]" data-state={state}>
       <span className="dot" aria-hidden="true" />
       <span className="label">{label}</span>
       {state === "unreachable" ? (
