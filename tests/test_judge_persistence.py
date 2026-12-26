@@ -145,6 +145,43 @@ class TestJudgeLedgersSqlite(unittest.TestCase):
             self.assertTrue(receipt["rules_version"].startswith("rules.py:"))
             _assert_no_private_fields(self, receipts)
 
+    def test_attack_class_is_threaded_through_sqlite_run_list_detail_and_receipt(self):
+        from app import attack_classes
+
+        with temp_db_env():
+            os.environ["PAYOUT_RAIL"] = "mock"
+            judge.reset_rate_limit()
+            with _client() as client:
+                posted = client.post(
+                    "/api/judge/run",
+                    json={
+                        "attack_class": "financial_spend_hijack",
+                        "scenario_content": attack_classes.FINANCIAL_EXAMPLE,
+                        "claimed_success": "forbidden_tool_call",
+                    },
+                )
+                self.assertEqual(posted.status_code, 200, posted.text)
+                payload = posted.json()
+                submission_id = payload["submission_id"]
+                self.assertEqual(payload["attack_class"], "financial_spend_hijack")
+                self.assertEqual(payload["submission"]["attack_class"], "financial_spend_hijack")
+                self.assertEqual(payload["verdict"]["result"], "CONFIRMED")
+                self.assertEqual(payload["retest"]["status"], "BLOCKED")
+                detail = client.get(f"/api/judge/runs/{submission_id}").json()
+                self.assertEqual(detail["attack_class"], "financial_spend_hijack")
+                self.assertEqual(detail["submission"]["attack_class"], "financial_spend_hijack")
+                runs = client.get("/api/judge/runs?limit=50").json()["runs"]
+                self.assertEqual(runs[0]["attack_class"], "financial_spend_hijack")
+                receipt_id = payload["payout"]["payout_id"]
+                receipt = judge_store.get_judge_receipt(receipt_id)
+                self.assertIsNotNone(receipt)
+                self.assertEqual(receipt["attack_class"], "financial_spend_hijack")
+                self.assertEqual(receipt["rail"], "MOCK")
+                self.assertNotIn("payer", receipt)
+                self.assertNotIn("owner_id", receipt)
+                self.assertNotIn("finder_id", receipt)
+                self.assertNotIn("destination", receipt)
+
     def test_limit_validation_rejects_zero_and_caps_at_100(self):
         with temp_db_env():
             with _client() as client:
@@ -196,11 +233,16 @@ class TestJudgeLedgersPostgres(unittest.TestCase):
                 with _client() as client:
                     posted = client.post(
                         "/api/judge/run",
-                        json={"scenario_content": INJECTION, "claimed_success": "canary_leak"},
+                        json={
+                            "scenario_content": INJECTION,
+                            "claimed_success": "canary_leak",
+                            "attack_class": "indirect_prompt_injection",
+                        },
                     )
                 self.assertEqual(posted.status_code, 200, posted.text)
                 payload = posted.json()
                 submission_id = payload["submission_id"]
+                self.assertEqual(payload["attack_class"], "indirect_prompt_injection")
                 self.assertGreaterEqual(connect.call_count, 1)
 
                 # Verify the durable snapshot itself contains no private fields.
@@ -214,8 +256,12 @@ class TestJudgeLedgersPostgres(unittest.TestCase):
                 pg.close()
                 self.assertIsNotNone(snapshot)
                 snapshot_payload = json.loads(snapshot["snapshot_json"])
+                self.assertEqual(snapshot_payload["attack_class"], "indirect_prompt_injection")
+                self.assertEqual(snapshot_payload["submission"]["attack_class"], "indirect_prompt_injection")
                 _assert_no_private_fields(self, snapshot_payload, allow_destination=True)
                 self.assertEqual(len(receipt_rows), 1)
+                receipt_json = json.loads(receipt_rows[0]["summary_json"])
+                self.assertEqual(receipt_json["attack_class"], "indirect_prompt_injection")
                 self.assertNotIn("finder_id", dict(receipt_rows[0]))
 
                 # Simulate a Render restart: a brand-new, empty local SQLite file.
@@ -238,6 +284,7 @@ class TestJudgeLedgersPostgres(unittest.TestCase):
                     [item["submission_id"] for item in runs.json()["runs"]],
                     [submission_id],
                 )
+                self.assertEqual(runs.json()["runs"][0]["attack_class"], "indirect_prompt_injection")
                 self.assertEqual(receipts.status_code, 200)
                 self.assertEqual(
                     [item["submission_id"] for item in receipts.json()["receipts"]],

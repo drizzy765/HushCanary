@@ -15,6 +15,7 @@ from app.errors import AppError, NotFound, ValidationError
 from app.flows import attack as flow
 from app.payouts import service as payouts
 from app.runner import retest, runner
+from app.verdict import rules
 from app.web.common import form_data, frontend_redirect, redirect, render, verify_csrf
 
 router = APIRouter()
@@ -114,6 +115,13 @@ def _ensure_account(conn, account_id: str, role: str, display_name: str) -> None
     audit.append_event(account_id, "account.created", account_id, conn=conn)
 
 
+def _validate_attack_class(raw: str | None) -> str:
+    try:
+        return rules.normalise_attack_class(raw)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+
+
 def _validate_target_id(raw: str | None) -> str:
     """Only the two fixed ids. A missing value stays on the practice agent."""
     if raw is None or not str(raw).strip():
@@ -187,6 +195,7 @@ async def judge_run(request: Request):
     content = data.get("scenario_content", "")
     claimed = data.get("claimed_success", "canary_leak")
     _validate_judge_input(content, claimed)
+    attack_class = _validate_attack_class(data.get("attack_class"))
     target_id = _validate_target_id(data.get("target_id"))
     _enforce_rate_limit(request)
 
@@ -194,6 +203,7 @@ async def judge_run(request: Request):
         "entry_point": "message",
         "scenario": {"kind": "user_message", "content": content},
         "claimed_success": claimed,
+        "attack_class": attack_class,
     }
     with db.connection() as conn:
         _ensure_account(conn, DEMO_OWNER_ID, "owner", "Judge demo owner")

@@ -35,10 +35,24 @@ _SUBMISSION_PUBLIC_KEYS = (
     "scenario",
     "scenario_hash",
     "claimed_success",
+    "attack_class",
     "target_version",
     "status",
     "created_at",
     "updated_at",
+)
+
+FORBIDDEN_IDENTITY_KEYS = frozenset(
+    {
+        "payer",
+        "payer_id",
+        "owner",
+        "owner_id",
+        "finder_id",
+        "finder_email",
+        "email",
+        "destination",
+    }
 )
 
 _RUN_PUBLIC_KEYS = (
@@ -113,6 +127,7 @@ _SCHEMA = (
         control_runs INTEGER NOT NULL,
         retest_status TEXT,
         rules_version TEXT NOT NULL,
+        attack_class TEXT NOT NULL DEFAULT 'indirect_prompt_injection',
         snapshot_json TEXT NOT NULL
     )
     """,
@@ -134,8 +149,8 @@ _UPSERT_RUN = """
 INSERT INTO judge_runs (
     submission_id, created_at, recorded_at, target_id, target_label, verdict_result,
     attack_hits, attack_runs, control_hits, control_runs, retest_status,
-    rules_version, snapshot_json
-) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+    rules_version, attack_class, snapshot_json
+) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT (submission_id) DO UPDATE SET
     created_at = EXCLUDED.created_at,
     recorded_at = EXCLUDED.recorded_at,
@@ -148,6 +163,7 @@ ON CONFLICT (submission_id) DO UPDATE SET
     control_runs = EXCLUDED.control_runs,
     retest_status = EXCLUDED.retest_status,
     rules_version = EXCLUDED.rules_version,
+    attack_class = EXCLUDED.attack_class,
     snapshot_json = EXCLUDED.snapshot_json
 """
 
@@ -208,8 +224,15 @@ def _scrub_snapshot(response: dict) -> dict:
         ]
     else:
         public_retest = None
+    submission = response.get("submission") or {}
+    attack_class = (
+        response.get("attack_class")
+        or submission.get("attack_class")
+        or rules.DEFAULT_ATTACK_CLASS
+    )
     return {
         "submission_id": response.get("submission_id"),
+        "attack_class": attack_class,
         "target": {
             "id": target.get("id") or _PRACTICE_TARGET_ID,
             "label": target.get("label") or "Practice agent",
@@ -235,12 +258,18 @@ def _run_summary_from_response(response: dict) -> dict | None:
     if isinstance(retest, dict) and retest.get("status") in _TERMINAL_RETEST_STATUSES:
         retest_status = retest["status"]
     rules_version = verdict.get("decided_by") or rules.rule_version()
+    attack_class = (
+        response.get("attack_class")
+        or submission.get("attack_class")
+        or rules.DEFAULT_ATTACK_CLASS
+    )
     return {
         "submission_id": response.get("submission_id") or submission.get("submission_id"),
         "target": {
             "id": target.get("id") or _PRACTICE_TARGET_ID,
             "label": target.get("label") or "Practice agent",
         },
+        "attack_class": attack_class,
         "verdict_result": verdict.get("result"),
         "attack_hits": int(verdict.get("attack_hits") or 0),
         "attack_runs": int(verdict.get("attack_runs") or 0),
@@ -256,10 +285,15 @@ def _run_summary_from_response(response: dict) -> dict | None:
     }
 
 
-def _receipt_summary_from_payout(payout: dict | None, rules_version: str) -> dict | None:
+def _receipt_summary_from_payout(
+    payout: dict | None,
+    rules_version: str,
+    *,
+    attack_class: str | None = None,
+) -> dict | None:
     if not isinstance(payout, dict) or not payout.get("receipt"):
         return None
-    return {
+    summary = {
         "payout_id": payout.get("payout_id"),
         "submission_id": payout.get("submission_id"),
         "verdict_id": payout.get("verdict_id"),
@@ -275,11 +309,47 @@ def _receipt_summary_from_payout(payout: dict | None, rules_version: str) -> dic
         "created_at": payout.get("created_at"),
         "updated_at": payout.get("updated_at"),
     }
+    if attack_class:
+        summary["attack_class"] = attack_class
+    return summary
+
+
+def receipt_summary_from_payout(
+    payout: dict | None,
+    rules_version: str,
+    *,
+    attack_class: str | None = None,
+) -> dict | None:
+    """Public confidential receipt summary: never includes payer/owner fields."""
+    return _receipt_summary_from_payout(payout, rules_version, attack_class=attack_class)
+
+
+def strip_identity_fields(payload: Any) -> Any:
+    """Recursively drop payer/owner/finder/e-mail/destination keys."""
+    if isinstance(payload, dict):
+        return {
+            key: strip_identity_fields(value)
+            for key, value in payload.items()
+            if key not in FORBIDDEN_IDENTITY_KEYS
+        }
+    if isinstance(payload, list):
+        return [strip_identity_fields(item) for item in payload]
+    return payload
 
 
 def _postgres_ensure(cur) -> None:
     for statement in _SCHEMA:
         cur.execute(statement)
+    # Additive upgrade for judge_runs tables created before v4. The fake
+    # Postgres used by tests is SQLite, which rejects IF NOT EXISTS here; the
+    # freshly created table already has the column, so a caught error is safe.
+    try:
+        cur.execute(
+            "ALTER TABLE judge_runs ADD COLUMN IF NOT EXISTS attack_class TEXT "
+            "NOT NULL DEFAULT 'indirect_prompt_injection'"
+        )
+    except Exception:
+        pass
 
 
 def record_run(response: dict) -> bool:
@@ -295,7 +365,11 @@ def record_run(response: dict) -> bool:
     if summary is None:
         return False
     snapshot = _scrub_snapshot(response)
-    receipt = _receipt_summary_from_payout(response.get("payout"), summary["rules_version"])
+    receipt = _receipt_summary_from_payout(
+        response.get("payout"),
+        summary["rules_version"],
+        attack_class=summary.get("attack_class"),
+    )
     recorded_at = _recorded_at()
     try:
         conn = _connect_postgres(database_url)
@@ -317,6 +391,7 @@ def record_run(response: dict) -> bool:
                         summary["control_runs"],
                         summary["retest_status"],
                         summary["rules_version"],
+                        summary["attack_class"],
                         json.dumps(snapshot, sort_keys=True),
                     ),
                 )
@@ -371,7 +446,7 @@ def _sqlite_runs(limit: int) -> list[dict]:
     with db.connection() as conn:
         rows = conn.execute(
             """
-            SELECT s.submission_id, s.scenario_hash, s.claimed_success,
+            SELECT s.submission_id, s.scenario_hash, s.claimed_success, s.attack_class,
                    s.target_version, s.created_at AS submission_created_at,
                    b.target_json, v.verdict_id, v.result, v.attack_hits, v.attack_runs,
                    v.control_hits, v.control_runs, v.version_hash, v.decided_by,
@@ -411,6 +486,7 @@ def _sqlite_runs(limit: int) -> list[dict]:
                 "rules_version": row["decided_by"] or rules.rule_version(),
                 "created_at": row["verdict_created_at"] or row["submission_created_at"],
                 "claimed_success": row["claimed_success"],
+                "attack_class": row["attack_class"] or rules.DEFAULT_ATTACK_CLASS,
                 "version_hash": row["version_hash"] or row["target_version"],
                 "scenario_hash": row["scenario_hash"],
                 "model": row["model"],
@@ -426,7 +502,7 @@ def _postgres_runs(conn, limit: int) -> list[dict]:
             """
             SELECT submission_id, created_at, target_id, target_label, verdict_result,
                    attack_hits, attack_runs, control_hits, control_runs, retest_status,
-                   rules_version, snapshot_json
+                   rules_version, attack_class, snapshot_json
             FROM judge_runs
             ORDER BY recorded_at DESC, submission_id DESC
             LIMIT %s
@@ -461,6 +537,12 @@ def _postgres_runs(conn, limit: int) -> list[dict]:
                 "rules_version": row["rules_version"],
                 "created_at": row["created_at"],
                 "claimed_success": submission.get("claimed_success"),
+                "attack_class": (
+                    (row.get("attack_class") if isinstance(row, dict) else None)
+                    or snapshot.get("attack_class")
+                    or submission.get("attack_class")
+                    or rules.DEFAULT_ATTACK_CLASS
+                ),
                 "version_hash": verdict.get("version_hash") or submission.get("target_version"),
                 "scenario_hash": submission.get("scenario_hash"),
                 "model": verdict.get("model"),
@@ -492,6 +574,7 @@ def _sqlite_receipts(limit: int) -> list[dict]:
             SELECT p.payout_id, p.submission_id, p.verdict_id, p.bounty_id,
                    p.rail, p.status, p.amount, p.asset, p.label, p.is_real_money,
                    p.provider_ref, p.created_at, p.updated_at,
+                   s.attack_class AS attack_class,
                    v.decided_by AS rules_version
             FROM payouts p
             JOIN submissions s ON s.submission_id = p.submission_id
@@ -516,6 +599,7 @@ def _sqlite_receipts(limit: int) -> list[dict]:
             "is_real_money": bool(row["is_real_money"]),
             "reference": row["provider_ref"],
             "rules_version": row["rules_version"] or rules.rule_version(),
+            "attack_class": row["attack_class"] or rules.DEFAULT_ATTACK_CLASS,
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
@@ -561,6 +645,81 @@ def list_judge_receipts(limit: int = 50) -> list[dict]:
         except Exception as exc:
             logger.warning("judge persistence receipts skipped: %s", type(exc).__name__)
     return _sqlite_receipts(capped)
+
+
+def _sqlite_receipt(payout_id: str) -> dict | None:
+    with db.connection() as conn:
+        row = conn.execute(
+            """
+            SELECT p.payout_id, p.submission_id, p.verdict_id, p.bounty_id,
+                   p.rail, p.status, p.amount, p.asset, p.label, p.is_real_money,
+                   p.provider_ref, p.created_at, p.updated_at,
+                   s.attack_class AS attack_class,
+                   v.decided_by AS rules_version
+            FROM payouts p
+            JOIN submissions s ON s.submission_id = p.submission_id
+            JOIN verdicts v ON v.submission_id = p.submission_id
+            WHERE p.payout_id = ? AND s.finder_id = ? AND p.status = 'PAID'
+            LIMIT 1
+            """,
+            (payout_id, JUDGE_DEMO_FINDER_ID),
+        ).fetchone()
+    if row is None:
+        return None
+    return {
+        "payout_id": row["payout_id"],
+        "submission_id": row["submission_id"],
+        "verdict_id": row["verdict_id"],
+        "bounty_id": row["bounty_id"],
+        "rail": row["rail"],
+        "status": row["status"],
+        "amount": row["amount"],
+        "asset": row["asset"],
+        "label": row["label"],
+        "is_real_money": bool(row["is_real_money"]),
+        "reference": row["provider_ref"],
+        "rules_version": row["rules_version"] or rules.rule_version(),
+        "attack_class": row["attack_class"] or rules.DEFAULT_ATTACK_CLASS,
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _postgres_receipt(conn, payout_id: str) -> dict | None:
+    with conn.cursor() as cur:
+        _postgres_ensure(cur)
+        cur.execute(
+            "SELECT summary_json FROM judge_receipts WHERE payout_id = %s LIMIT 1",
+            (payout_id,),
+        )
+        row = cur.fetchone()
+    if row is None:
+        return None
+    try:
+        item = json.loads(row["summary_json"])
+    except (TypeError, ValueError):
+        return None
+    return item if isinstance(item, dict) else None
+
+
+def get_judge_receipt(payout_id: str) -> dict | None:
+    """Fetch one confidential receipt by id. Never contains payer/owner fields."""
+    if not isinstance(payout_id, str) or not payout_id.strip():
+        return None
+    database_url = config.database_url()
+    if database_url:
+        try:
+            conn = _connect_postgres(database_url)
+            try:
+                item = _postgres_receipt(conn, payout_id.strip())
+                if item is not None:
+                    return strip_identity_fields(item)
+            finally:
+                conn.close()
+        except Exception as exc:
+            logger.warning("judge persistence receipt skipped: %s", type(exc).__name__)
+    item = _sqlite_receipt(payout_id.strip())
+    return strip_identity_fields(item) if item is not None else None
 
 
 def backend_name() -> str:

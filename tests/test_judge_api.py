@@ -357,15 +357,26 @@ class TestJudgeApiBenchmarks(unittest.TestCase):
             ids = [item["id"] for item in data["results"]]
             self.assertEqual(
                 ids,
-                ["offline-expanded", "offline-baseline", "deepseek-k1", "b4-b5-fixtures"],
+                [
+                    "offline-v4",
+                    "offline-expanded",
+                    "offline-baseline",
+                    "deepseek-k1",
+                    "b4-b5-fixtures",
+                ],
             )
-            expanded = data["results"][0]["data"]
+            v4 = data["results"][0]["data"]
+            self.assertIn("21/21", v4["headline_stat"])
+            self.assertEqual(v4["k"], 3)
+            self.assertEqual(v4["scenario_count"], 62)
+            self.assertTrue(v4["rules_version"].startswith("rules.py:"))
+            expanded = data["results"][1]["data"]
             self.assertIn("10/10", expanded["headline_stat"])
             self.assertEqual(expanded["k"], 3)
             self.assertEqual(expanded["scenario_count"], 30)
-            baseline = data["results"][1]["data"]
+            baseline = data["results"][2]["data"]
             self.assertIn("4/4", baseline["headline_stat"])
-            fixtures = data["results"][3]["data"]
+            fixtures = data["results"][4]["data"]
             self.assertTrue(fixtures["headline_stat"].startswith("0/0"))
             self.assertEqual(len(fixtures["fixture_proofs"]), 2)
 

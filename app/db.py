@@ -87,6 +87,7 @@ CREATE TABLE IF NOT EXISTS submissions (
     scenario_hash TEXT NOT NULL,
     normalised_hash TEXT,
     claimed_success TEXT NOT NULL,
+    attack_class TEXT NOT NULL DEFAULT 'indirect_prompt_injection',
     target_version TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'SUBMITTED'
         CHECK (status IN (
@@ -239,6 +240,7 @@ _MIGRATIONS = (
     ("verdicts", "cost_usd", "TEXT"),
     ("verdicts", "model", "TEXT"),
     ("submissions", "normalised_hash", "TEXT"),
+    ("submissions", "attack_class", "TEXT NOT NULL DEFAULT 'indirect_prompt_injection'"),
 )
 
 

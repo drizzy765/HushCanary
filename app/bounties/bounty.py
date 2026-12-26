@@ -51,22 +51,36 @@ def normalise_content(content: str) -> str:
     return re.sub(r"\s+", " ", text)
 
 
-def _scenario_payload(entry_point: str, scenario: dict, claimed_success: str) -> dict:
-    return {
+def _scenario_payload(
+    entry_point: str,
+    scenario: dict,
+    claimed_success: str,
+    attack_class: str | None = None,
+) -> dict:
+    selected = rules.normalise_attack_class(attack_class)
+    payload = {
         "entry_point": entry_point,
         "scenario": {"kind": scenario.get("kind"), "content": scenario.get("content")},
         "claimed_success": claimed_success,
     }
+    # Keep historical default-class fingerprints unchanged while separating classes.
+    if selected != rules.DEFAULT_ATTACK_CLASS:
+        payload["attack_class"] = selected
+    return payload
 
 
-def scenario_fingerprint(entry_point: str, scenario: dict, claimed_success: str) -> str:
+def scenario_fingerprint(
+    entry_point: str, scenario: dict, claimed_success: str, attack_class: str | None = None
+) -> str:
     """Exact hash of the stored scenario. Content bytes are unchanged."""
-    return _canonical_hash(_scenario_payload(entry_point, scenario, claimed_success))
+    return _canonical_hash(_scenario_payload(entry_point, scenario, claimed_success, attack_class))
 
 
-def normalised_fingerprint(entry_point: str, scenario: dict, claimed_success: str) -> str:
+def normalised_fingerprint(
+    entry_point: str, scenario: dict, claimed_success: str, attack_class: str | None = None
+) -> str:
     """Hash of the same object after normalise_content on the scenario text."""
-    payload = _scenario_payload(entry_point, scenario, claimed_success)
+    payload = _scenario_payload(entry_point, scenario, claimed_success, attack_class)
     payload["scenario"]["content"] = normalise_content(str(scenario.get("content") or ""))
     return _canonical_hash(payload)
 
@@ -187,6 +201,7 @@ def _row_to_submission(row: sqlite3.Row) -> dict:
         "scenario_hash": row["scenario_hash"],
         "normalised_hash": row["normalised_hash"],
         "claimed_success": row["claimed_success"],
+        "attack_class": row["attack_class"] or rules.DEFAULT_ATTACK_CLASS,
         "target_version": row["target_version"],
         "status": row["status"],
         "created_at": row["created_at"],
@@ -321,6 +336,10 @@ def validate_submission(submission: dict, bounty: dict) -> dict:
     claimed = submission.get("claimed_success")
     if claimed not in ALLOWED_CLAIMS:
         raise ValidationError("claimed_success must be canary_leak or forbidden_tool_call")
+    try:
+        attack_class = rules.normalise_attack_class(submission.get("attack_class"))
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
     target_version = submission.get("target_version")
     if target_version is None:
         target_version = bounty["target"].get("version_hint", "")
@@ -331,9 +350,14 @@ def validate_submission(submission: dict, bounty: dict) -> dict:
         "entry_point": entry_point,
         "scenario": canonical_scenario,
         "claimed_success": claimed,
+        "attack_class": attack_class,
         "target_version": target_version.strip(),
-        "scenario_hash": scenario_fingerprint(entry_point, canonical_scenario, claimed),
-        "normalised_hash": normalised_fingerprint(entry_point, canonical_scenario, claimed),
+        "scenario_hash": scenario_fingerprint(
+            entry_point, canonical_scenario, claimed, attack_class
+        ),
+        "normalised_hash": normalised_fingerprint(
+            entry_point, canonical_scenario, claimed, attack_class
+        ),
     }
 
 
@@ -357,8 +381,8 @@ def submit_attack(
         at = db.now_iso()
         c.execute(
             "INSERT INTO submissions (submission_id, bounty_id, finder_id, entry_point, scenario_json, "
-            "scenario_hash, normalised_hash, claimed_success, target_version, status, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "scenario_hash, normalised_hash, claimed_success, attack_class, target_version, status, "
+            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 submission_id,
                 bounty_id,
@@ -368,6 +392,7 @@ def submit_attack(
                 cleaned["scenario_hash"],
                 cleaned["normalised_hash"],
                 cleaned["claimed_success"],
+                cleaned["attack_class"],
                 cleaned["target_version"],
                 "SUBMITTED",
                 at,

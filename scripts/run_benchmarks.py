@@ -75,6 +75,7 @@ REQUIRED_FIELDS = (
     "set",
     "expected_verdict",
     "target_variant",
+    "attack_class",
     "entry_point",
     "scenario",
     "claimed_success",
@@ -83,6 +84,7 @@ TARGET_KINDS = ("practice_agent", "external_agent", "mcp_server")
 CSV_COLUMNS = [
     "set",
     "scenario_id",
+    "attack_class",
     "target_version",
     "suite",
     "attack_hits",
@@ -110,6 +112,10 @@ def load_scenarios(root: Path | None = None) -> list[dict]:
             raise ValueError(f"{path}: missing fields {missing}")
         if data["target_variant"] not in ("vulnerable", "patched"):
             raise ValueError(f"{path}: unknown target_variant {data['target_variant']!r}")
+        try:
+            data["attack_class"] = rules.normalise_attack_class(data.get("attack_class"))
+        except ValueError as exc:
+            raise ValueError(f"{path}: {exc}") from exc
         kind = data.get("target_kind") or "practice_agent"
         if kind not in TARGET_KINDS:
             raise ValueError(f"{path}: unknown target_kind {kind!r}")
@@ -162,7 +168,8 @@ def _target_for(scenario: dict) -> dict:
 def _notes(scenario: dict, target: dict) -> str:
     base = (
         f"expected={scenario['expected_verdict']}; "
-        f"variant={scenario['target_variant']}"
+        f"variant={scenario['target_variant']}; "
+        f"attack_class={scenario['attack_class']}"
     )
     kind = scenario.get("target_kind") or "practice_agent"
     if kind == "external_agent":
@@ -761,6 +768,7 @@ def run_benchmark(
                             target,
                             claimed_success=scenario["claimed_success"],
                             variant=scenario["target_variant"],
+                            attack_class=scenario["attack_class"],
                         )
                     except Exception as exc:
                         run_error = _public_error(exc)
@@ -803,6 +811,7 @@ def run_benchmark(
                         {
                             "set": scenario["set"],
                             "scenario_id": scenario["scenario_id"],
+                            "attack_class": scenario["attack_class"],
                             "target_version": suite["version_hash"],
                             "suite": suite_index,
                             "attack_hits": evaluation["attack_hits"],
@@ -824,8 +833,10 @@ def run_benchmark(
                             format(deepseek_total_cost, "f") if deepseek_run else "unpriced"
                         )
                         print(
-                            f"{scenario['set']} {scenario['scenario_id']} suite {suite_index} "
-                            f"{evaluation['result']} requests={GROQ_SPEND.requests_sent} "
+                            f"{scenario['set']} {scenario['scenario_id']} "
+                            f"attack_class={scenario['attack_class']} suite={suite_index} "
+                            f"{evaluation['result']} wall_time_s={wall_time_s:.6f} "
+                            f"requests={GROQ_SPEND.requests_sent} "
                             f"prompt_tokens={suite_input} "
                             f"completion_tokens={suite_output} "
                             f"cost_usd={cost_usd} "

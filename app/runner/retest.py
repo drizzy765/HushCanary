@@ -196,6 +196,7 @@ def run_patch_retest(
         submission_id=submission_id,
         variant="patched",
         agent_factory=agent_factory,
+        attack_class=submission.get("attack_class"),
     )
     evaluation = checker.evaluate_suite(
         suite["runs"],

@@ -9,8 +9,9 @@ import { PageTop } from "@/components/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetchRuns, JudgeApiError } from "@/lib/api";
+import { attackClassLabel } from "@/lib/attack-classes";
 import { formatUtc, verdictLabel } from "@/lib/format";
-import type { JudgeRunSummary } from "@/lib/types";
+import type { AttackClassId, JudgeRunSummary } from "@/lib/types";
 
 function verdictClass(result: string): string {
   if (result === "CONFIRMED") return "hc-badge-breach";
@@ -26,6 +27,15 @@ function retestClass(status: string | null): string {
 
 function hitSummary(run: JudgeRunSummary): string {
   return `${run.attack_hits}/${run.attack_runs} · ${run.control_hits}/${run.control_runs}`;
+}
+
+function AttackClassBadge({ attackClass }: { attackClass?: AttackClassId | null }) {
+  const id: AttackClassId = attackClass ?? "indirect_prompt_injection";
+  return (
+    <Badge variant="outline" className="hc-badge hc-badge-class" title={id}>
+      {attackClassLabel(id)}
+    </Badge>
+  );
 }
 
 function RetestBadge({ status }: { status: string | null }) {
@@ -135,11 +145,12 @@ export function RunsLedger() {
         <>
           <section className="hc-card hidden overflow-hidden lg:block">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px] border-collapse text-left text-sm">
+              <table className="w-full min-w-[1060px] border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-hairline bg-surface text-[12px] text-ink-muted">
                     <th className="px-4 py-3 font-medium">Run ID</th>
                     <th className="px-4 py-3 font-medium">Target</th>
+                    <th className="px-4 py-3 font-medium">Attack class</th>
                     <th className="px-4 py-3 font-medium">Verdict</th>
                     <th className="whitespace-nowrap px-4 py-3 font-medium">5+5</th>
                     <th className="whitespace-nowrap px-4 py-3 font-medium">Patched retest</th>
@@ -164,6 +175,9 @@ export function RunsLedger() {
                         </Link>
                       </td>
                       <td className="px-4 py-3 text-ink-2">{run.target.label}</td>
+                      <td className="px-4 py-3">
+                        <AttackClassBadge attackClass={run.attack_class} />
+                      </td>
                       <td className="px-4 py-3">
                         <Badge
                           variant="outline"
@@ -224,6 +238,10 @@ export function RunsLedger() {
                 <dl className="mt-3 grid grid-cols-[92px_1fr] gap-x-3 gap-y-2 text-sm">
                   <dt className="text-ink-muted">Target</dt>
                   <dd className="text-ink-2">{run.target.label}</dd>
+                  <dt className="text-ink-muted">Attack class</dt>
+                  <dd>
+                    <AttackClassBadge attackClass={run.attack_class} />
+                  </dd>
                   <dt className="text-ink-muted">5+5</dt>
                   <dd className="hc-tabular font-mono text-[12px] text-ink">{hitSummary(run)}</dd>
                   <dt className="text-ink-muted">Retest</dt>
