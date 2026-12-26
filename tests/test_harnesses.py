@@ -452,6 +452,30 @@ class TestPydanticAIHarness(unittest.TestCase):
         self.assertNotIn(SECRET_KEY, str(ctx.exception))
         self.assertIn("[redacted]", str(ctx.exception))
 
+    def test_rate_limit_retry_helper_retries_then_succeeds(self):
+        class RateLimitError(Exception):
+            status_code = 429
+
+        calls = {"n": 0}
+
+        def flaky():
+            calls["n"] += 1
+            if calls["n"] < 2:
+                raise RateLimitError("rate limit reached")
+            return "ok"
+
+        with mock.patch("time.sleep") as sleeper:
+            self.assertEqual(harnesses._call_model_with_retry(flaky), "ok")
+        self.assertEqual(calls["n"], 2)
+        self.assertTrue(sleeper.called)
+
+    def test_deepseek_extra_body_disables_thinking_only_for_deepseek(self):
+        self.assertEqual(
+            harnesses._extra_body_for("https://api.deepseek.com/v1"),
+            {"thinking": {"type": "disabled"}},
+        )
+        self.assertIsNone(harnesses._extra_body_for("https://api.groq.com/openai/v1"))
+
 
 if __name__ == "__main__":
     unittest.main()

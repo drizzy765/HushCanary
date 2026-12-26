@@ -1099,6 +1099,58 @@ class TestBenchmarkRunner(unittest.TestCase):
         self.assertEqual(seen["harnesses"], ["builtin", "langgraph", "pydantic_ai"])
         self.assertEqual(seen["max_usd"], "2.00")
 
+    def test_groq_priced_pinned_model_uses_smoke_and_pinned_id(self):
+        from app.agents.model import GROQ_SPEND
+        from app.benchmarks import pricing
+
+        with temp_db_env(), tempfile.TemporaryDirectory() as tmp:
+            os.environ["GROQ_API_KEY"] = "fake-groq-key"
+            os.environ["GROQ_INPUT_USD_PER_MTOK"] = "0.17"
+            os.environ["GROQ_OUTPUT_USD_PER_MTOK"] = "0.36"
+            seen = {"smoke": [], "suite": 0}
+
+            def fake_smoke(api_key, model_id, chat_url=None):
+                seen["smoke"].append(model_id)
+
+            def fake_suite(*args, **kwargs):
+                seen["suite"] += 1
+                GROQ_SPEND.record(100, 20, "openai/gpt-oss-20b")
+                GROQ_SPEND.note_request()
+                return {
+                    "runs": [],
+                    "version_hash": "pin",
+                    "version_changed": False,
+                    "harness_error": False,
+                    "input_tokens": 100,
+                    "output_tokens": 20,
+                    "model": "groq:openai/gpt-oss-20b",
+                    "cost_usd": pricing.model_cost_usd("groq:openai/gpt-oss-20b", 100, 20),
+                }
+
+            original_suite = run_benchmarks.runner.run_suite
+            original_smoke = run_benchmarks.smoke_test_tool_call
+            run_benchmarks.runner.run_suite = fake_suite
+            run_benchmarks.smoke_test_tool_call = fake_smoke
+            try:
+                result = run_benchmarks.run_benchmark(
+                    k=1,
+                    model="groq",
+                    groq_model="openai/gpt-oss-20b",
+                    output_dir=Path(tmp),
+                    scenarios_root=ROOT / "benchmarks" / "scenarios",
+                    sets=["B3-harmless"],
+                    max_usd="1.00",
+                )
+            finally:
+                run_benchmarks.runner.run_suite = original_suite
+                run_benchmarks.smoke_test_tool_call = original_smoke
+                GROQ_SPEND.disarm()
+            self.assertFalse(result["skipped"], result["headline_stat"])
+            self.assertEqual(result["groq_model_id"], "openai/gpt-oss-20b")
+            self.assertEqual(seen["smoke"], ["openai/gpt-oss-20b"])
+            self.assertEqual(seen["suite"], 22)
+            self.assertIn("groq-openai-gpt-oss-20b", Path(result["json_path"]).name)
+
 
 if __name__ == "__main__":
     unittest.main()
