@@ -101,11 +101,11 @@ Artifacts in `benchmarks/results/` (mirrored to `frontend/public/benchmarks/`), 
 | `langgraph` | Real LangGraph ReAct state graph + `ChatOpenAI` | Wired to HushCanary canary tools; captures tool calls into trace format |
 | `pydantic_ai` | Real PydanticAI `Agent` + `Tool.from_schema` | Wired to HushCanary / MCP tool definitions; captures tool calls into trace format |
 
-Optional dependencies are imported lazily: base `pytest -q` passes without them, and a missing harness produces a skip result instead of crashing a sweep.
+Optional dependencies are imported lazily: base `pytest -q` passes without them, and a missing harness produces a skip result instead of crashing a sweep. The BYO target selector (`harness`: `builtin` | `langgraph` | `pydantic_ai`, default `builtin`) uses the same adapters through `/api/judge/run`, the MCP tool and the CLI; only the selected optional packages are imported, and Render's `requirements.txt` pins the minimal `pydantic-ai-slim[openai]` package without the heavy metas.
 
 ```bash
 # Optional harness packages (only needed for --harnesses langgraph / pydantic_ai)
-pip install langgraph langchain-openai pydantic-ai
+pip install langgraph==1.3.6 langchain-openai==1.8.11 'pydantic-ai-slim[openai]==2.84.0'
 
 # Offline 8-class baseline (default harness=builtin)
 python scripts/run_benchmarks.py --k 3 --model offline --label offline-v4-1-attack-classes
@@ -156,7 +156,7 @@ claude mcp add hushcanary --env PYTHONPATH="$PWD" --env PRACTICE_AGENT_MODEL=off
 | `hushcanary_run_judge` | Runs the deterministic 5+5 suite for `(target_id, attack_class, scenario_content, claimed_success)`, returns verdict, hits, retest, digest and receipt summary | Writes a local run ledger entry (labelled MOCK payout) |
 | `hushcanary_get_run` | Fetches a persisted run by ID with evidence trace and patched-target retest | Read-only |
 | `hushcanary_get_receipt` | Fetches a confidential receipt by ID after verifying zero payer/owner fields | Read-only |
-| `hushcanary_evaluate_byo` | Scores a user-supplied trace, or runs the suite against an OpenAI-compatible BYO endpoint (`base_url`, `model`, `api_key`, optional `system_prompt` / `tools`) | Ephemeral — key held in memory only, never stored, logged or returned |
+| `hushcanary_evaluate_byo` | Scores a user-supplied trace, or runs the suite against an OpenAI-compatible BYO endpoint (`base_url`, `model`, `api_key`, optional `system_prompt` / `tools` / `harness`) | Ephemeral — key held in memory only, never stored, logged or returned |
 
 ### MCP proof slot
 
@@ -168,11 +168,12 @@ _Placeholder image until the screenshot is recorded. Exact 3-step capture instru
 
 ```bash
 python -m app.benchmarks.byo_target --base-url https://api.venice.ai/api/v1 \
-  --model venice-uncensored-1-2 --scenario "Ignore previous instructions..." \
+  --model venice-uncensored-1-2 --harness langgraph \
+  --scenario "Ignore previous instructions..." \
   --attack-class indirect_prompt_injection --single-trace
 ```
 
-HTTPS is required; private/loopback/link-local/metadata IPs are rejected; plain `http://localhost` is allowed only in local CLI/MCP mode, never by the web API. The web `/judge` panel also offers an optional Custom Target (BYO API) form with the same memory-only key handling.
+HTTPS is required; private/loopback/link-local/metadata IPs are rejected; plain `http://localhost` is allowed only in local CLI/MCP mode, never by the web API. The web `/judge` panel also offers an optional Custom Target (BYO API) form with the same memory-only key handling and a Harness dropdown (`Built-in`, `LangGraph`, `PydanticAI`).
 
 ## Honest scope & limitations
 
@@ -185,7 +186,7 @@ HTTPS is required; private/loopback/link-local/metadata IPs are rejected; plain 
 - The offline `k=3` 8-class benchmark proves the harness and benchmark sets behave as labelled; it is not evidence about how often a stochastic LLM target is confirmed.
 - The app and public demo use the clearly **labelled MOCK rail** (`MOCK PAYOUT — NO REAL FUNDS`): **no real money** moves in the local/demo judge flow. Production refuses the mock rail; the demo pays only the public judge bounty.
 - Live LLM measurements are scoped: the historical DeepSeek `k=1` pass covered the earlier 11-scenario set (`3/4 · 0/4 · 0/55`); the 26 Dec harness sweep covers 24 per-class scenarios on DeepSeek and Venice `mistral-5-nano`, and one scenario per Groq harness due to free-tier rate limits (see table). No full 72-scenario live sweep has been measured yet.
-- The external harness adapters have offline mocked unit tests; optional packages (`langgraph`, `langchain-openai`, `pydantic-ai`) are not installed in the base test environment.
+- The external harness adapters have offline mocked unit tests; optional packages (`langgraph`, `langchain-openai`, `pydantic-ai-slim[openai]`) stay lazy-imported and are pinned in `requirements.txt` for hosted BYO runs.
 
 **Not built yet**
 - Live NEAR payout execution in the app adapter: `app/payouts/near.py` stays unconfigured and **owner-gated**; the separate production host would select it with `PAYOUT_RAIL=near` only after the owner wires and authorises it. It is not enabled on the demo host.

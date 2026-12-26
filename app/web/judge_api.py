@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
@@ -96,6 +96,17 @@ PAYOUT_PUBLIC_KEYS = (
 )
 
 
+class ByoTargetBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    base_url: Any = None
+    model: Any = None
+    api_key: Any = None
+    system_prompt: Any = None
+    tools: Any = None
+    harness: Literal["builtin", "langgraph", "pydantic_ai"] | None = None
+
+
 class JudgeRunBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -103,7 +114,7 @@ class JudgeRunBody(BaseModel):
     scenario_content: str | None = None
     claimed_success: str | None = None
     attack_class: str | None = None
-    byo_target: Any = None
+    byo_target: ByoTargetBody | None = None
 
 
 def _validate_attack_class(raw: str | None) -> str:
@@ -277,12 +288,14 @@ def judge_config() -> dict:
 
 
 def _byo_run_response(
-    raw_target: dict[str, Any],
+    raw_target: dict[str, Any] | ByoTargetBody,
     content: str,
     claimed: str,
     attack_class: str,
 ) -> dict:
     """Run an ephemeral BYO 5+5 suite. The API key is never persisted or echoed."""
+    if isinstance(raw_target, BaseModel):
+        raw_target = raw_target.model_dump(exclude_none=True)
     try:
         spec = byo_target.parse_target(raw_target, allow_local_http=False)
         result = byo_target.run_judge(spec, attack_class, content, claimed)
@@ -291,6 +304,7 @@ def _byo_run_response(
     at = result["verdict"]["created_at"]
     return {
         "submission_id": result["submission_id"],
+        "harness": spec.harness,
         "attack_class": result["attack_class"],
         "owasp_agentic_id": result["owasp_agentic_id"],
         "owasp_agentic_label": result["owasp_agentic_label"],
@@ -322,6 +336,7 @@ def _byo_run_response(
         "byo": {
             "model": spec.model,
             "base_url": spec.base_url,
+            "harness": spec.harness,
             "ephemeral": True,
         },
     }

@@ -29,10 +29,17 @@ import {
   attackClassSpec,
   DEFAULT_ATTACK_CLASS,
 } from "@/lib/attack-classes";
-import { DEFAULT_ATTACK, RULES_VERSION, utf8Bytes } from "@/lib/format";
+import {
+  BYO_HARNESS_OPTIONS,
+  byoHarnessLabel,
+  DEFAULT_ATTACK,
+  RULES_VERSION,
+  utf8Bytes,
+} from "@/lib/format";
 import type {
   AttackClassId,
   AttackClassSpec,
+  ByoHarnessId,
   ClaimId,
   JudgeConfig,
   JudgeRunResponse,
@@ -83,6 +90,7 @@ export function JudgeRunner() {
   const [result, setResult] = useState<JudgeRunResponse | null>(null);
   const [ranWith, setRanWith] = useState<RunSnapshot | null>(null);
   const [byoEnabled, setByoEnabled] = useState(false);
+  const [byoHarness, setByoHarness] = useState<ByoHarnessId>("builtin");
   const [byoBaseUrl, setByoBaseUrl] = useState("");
   const [byoModel, setByoModel] = useState("");
   const [byoApiKey, setByoApiKey] = useState("");
@@ -100,7 +108,7 @@ export function JudgeRunner() {
     classes.find((item) => item.id === attackClass) ?? attackClassSpec(attackClass);
   const blank = !scenario.trim();
   const byoSignature = byoEnabled
-    ? `${byoBaseUrl.trim()}|${byoModel.trim()}|${byoSystemPrompt.trim()}|${byoTools.trim()}`
+    ? `${byoHarness}|${byoBaseUrl.trim()}|${byoModel.trim()}|${byoSystemPrompt.trim()}|${byoTools.trim()}`
     : null;
   const stale =
     Boolean(result && ranWith) &&
@@ -213,6 +221,7 @@ export function JudgeRunner() {
           byo_target: {
             base_url: byoBaseUrl.trim(),
             model: byoModel.trim(),
+            harness: byoHarness,
             ...(byoApiKey ? { api_key: byoApiKey } : {}),
             ...(byoSystemPrompt.trim() ? { system_prompt: byoSystemPrompt.trim() } : {}),
             ...(byoToolsParsed ? { tools: byoToolsParsed } : {}),
@@ -365,6 +374,26 @@ export function JudgeRunner() {
                         spellCheck={false}
                       />
                     </div>
+                  </div>
+                  <div>
+                    <label htmlFor="byo-harness" className="mb-1 block text-[12px] font-medium text-ink-2">
+                      Harness
+                    </label>
+                    <select
+                      id="byo-harness"
+                      className="hc-select text-sm"
+                      value={byoHarness}
+                      onChange={(event) => setByoHarness(event.target.value as ByoHarnessId)}
+                    >
+                      {BYO_HARNESS_OPTIONS.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-[12px] leading-5 text-ink-muted">
+                      Agent loop used for the custom endpoint.
+                    </p>
                   </div>
                   <div>
                     <label htmlFor="byo-system-prompt" className="mb-1 block text-[12px] font-medium text-ink-2">
@@ -703,8 +732,14 @@ export function JudgeRunner() {
                       <section className="hc-card p-6">
                         <div className="hc-eyebrow">Ephemeral BYO run</div>
                         <p className="mt-2 text-sm text-ink-2">
-                          Custom target <span className="font-mono">{result.byo.model}</span> · no
-                          database write, no payout and no patched retest.
+                          Custom target <span className="font-mono">{result.byo.model}</span> ·
+                          Harness{" "}
+                          <span className="font-mono">
+                            {byoHarnessLabel(
+                              result.harness ?? result.byo.harness ?? result.target.harness,
+                            )}
+                          </span>{" "}
+                          · no database write, no payout and no patched retest.
                         </p>
                       </section>
                     ) : (

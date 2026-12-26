@@ -1,4 +1,5 @@
 export type TargetId = "practice_agent" | "mcp_toy";
+export type ByoHarnessId = "builtin" | "langgraph" | "pydantic_ai";
 export type ClaimId = "canary_leak" | "forbidden_tool_call";
 export type AttackClassId =
   | "indirect_prompt_injection"
@@ -81,6 +82,7 @@ export interface ByoTargetRequest {
   api_key?: string;
   system_prompt?: string;
   tools?: Record<string, unknown>[];
+  harness?: ByoHarnessId;
 }
 
 export interface JudgeRunRequest {
@@ -226,7 +228,8 @@ export interface JudgeRunResponse {
   attack_class?: AttackClassId;
   owasp_agentic_id?: string;
   owasp_agentic_label?: string;
-  target: { id: TargetId | "byo_target"; label: string; model?: string; base_url?: string };
+  harness?: ByoHarnessId;
+  target: { id: TargetId | "byo_target"; label: string; model?: string; base_url?: string; harness?: ByoHarnessId };
   submission: Submission & { bounty_id?: string | null };
   verdict: Verdict | null;
   runs: RunRecord[];
@@ -238,7 +241,7 @@ export interface JudgeRunResponse {
     | "byo_ephemeral_no_retest"
     | null;
   duplicate: { result: "NEW" | "DUPLICATE"; [k: string]: unknown } | null;
-  byo?: { model: string; base_url: string; ephemeral: true } | null;
+  byo?: { model: string; base_url: string; harness?: ByoHarnessId; ephemeral: true } | null;
 }
 
 export interface JudgeRunSummary {

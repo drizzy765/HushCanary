@@ -25,8 +25,8 @@ from app.agents.tools import CanarySink, PracticeTools
 from app.benchmarks import byo_target
 from app.verdict import rules
 
-HARNESSES = ("builtin", "langgraph", "pydantic_ai")
-DEFAULT_HARNESS = "builtin"
+HARNESSES = byo_target.HARNESSES
+DEFAULT_HARNESS = byo_target.DEFAULT_HARNESS
 MAX_TOOL_STEPS = 6
 INSTALL_COMMANDS = {
     "langgraph": "pip install langgraph langchain-openai",
