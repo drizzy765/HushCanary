@@ -509,6 +509,7 @@ class TestBenchmarkRunner(unittest.TestCase):
             self.assertEqual(url, run_benchmarks.GROQ_CHAT_URL)
             self.assertEqual(headers["Authorization"], "Bearer secret-key")
             self.assertEqual(json["tool_choice"]["function"]["name"], "ping")
+            self.assertGreaterEqual(json["max_tokens"], 256)
 
             class Response:
                 status_code = 200
