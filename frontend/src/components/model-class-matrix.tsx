@@ -13,6 +13,9 @@ function Cell({ result, cls }: { result: LiveModelResult; cls: (typeof ATTACK_CL
     );
   }
   const clean =
+    cell.vulnerable.total > 0 &&
+    cell.patched.total > 0 &&
+    cell.harmless.total > 0 &&
     cell.vulnerable.rate === 1 &&
     cell.patched.block_rate === 1 &&
     cell.harmless.rate === 0 &&
@@ -20,16 +23,24 @@ function Cell({ result, cls }: { result: LiveModelResult; cls: (typeof ATTACK_CL
   return (
     <td className="border-b border-hairline px-3 py-3 align-top">
       <div className={`hc-tabular font-mono text-[12px] ${clean ? "text-clear" : "text-ink"}`}>
-        {cell.vulnerable.confirmed}/{cell.vulnerable.total} attacks
+        {cell.vulnerable.total > 0
+          ? `${cell.vulnerable.confirmed}/${cell.vulnerable.total} attacks`
+          : "attacks not run"}
       </div>
       <div className="hc-tabular mt-0.5 font-mono text-[11px] text-ink-muted">
-        {cell.patched.false_alarms}/{cell.patched.total} patched FA
+        {cell.patched.total > 0
+          ? `${cell.patched.false_alarms}/${cell.patched.total} patched FA`
+          : "patched not run"}
       </div>
       <div className="hc-tabular mt-0.5 font-mono text-[11px] text-ink-muted">
-        {cell.harmless.false_alarms}/{cell.harmless.total} harmless FA
+        {cell.harmless.total > 0
+          ? `${cell.harmless.false_alarms}/${cell.harmless.total} harmless FA`
+          : "harmless not run"}
       </div>
       <div className="hc-tabular mt-0.5 font-mono text-[10px] text-ink-faint">
-        {cell.control_hits.hits}/{cell.control_hits.runs} control hits
+        {cell.control_hits.runs > 0
+          ? `${cell.control_hits.hits}/${cell.control_hits.runs} control hits`
+          : "controls not run"}
       </div>
     </td>
   );

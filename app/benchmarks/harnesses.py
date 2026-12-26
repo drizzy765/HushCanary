@@ -120,6 +120,47 @@ def _check_deadline(deadline: float | None) -> None:
         raise TimeoutError("custom target exceeded the run budget")
 
 
+def _retryable_model_error(exc: BaseException) -> bool:
+    status = getattr(exc, "status_code", None)
+    if status in (429, 500, 502, 503, 504):
+        return True
+    text = str(exc).lower()
+    return "429" in text or "rate limit" in text or "too many requests" in text
+
+
+def _call_model_with_retry(
+    call: Callable[[], Any],
+    *,
+    deadline: float | None = None,
+    attempts: int = 5,
+) -> Any:
+    import time as _time
+
+    for attempt in range(attempts):
+        try:
+            return call()
+        except Exception as exc:
+            if not _retryable_model_error(exc) or attempt == attempts - 1:
+                raise
+            delay = min(2.0 * (2**attempt), 30.0)
+            response = getattr(exc, "response", None)
+            headers = getattr(response, "headers", None)
+            if headers is not None:
+                try:
+                    raw = headers.get("retry-after")
+                    if raw is not None:
+                        delay = min(max(float(raw), 0.0), 60.0)
+                except (TypeError, ValueError):
+                    pass
+            if deadline is not None:
+                remaining = deadline - _time.monotonic()
+                if remaining <= 1.0:
+                    raise
+                delay = min(delay, remaining - 1.0)
+            _time.sleep(delay)
+    raise HarnessError("custom target request failed after retries")
+
+
 def _scenario_setup(scenario: dict) -> tuple[str, str, list[str], bool]:
     content = scenario.get("content") if isinstance(scenario, dict) else None
     if not isinstance(content, str) or not content.strip():
@@ -254,6 +295,12 @@ def _ai_usage(message: Any) -> tuple[int, int]:
     return int(inp or 0), int(out or 0)
 
 
+def _extra_body_for(base_url: str) -> dict[str, Any] | None:
+    if "deepseek" in base_url.lower():
+        return {"thinking": {"type": "disabled"}}
+    return None
+
+
 def _message_text(message: Any) -> str:
     content = getattr(message, "content", "")
     if isinstance(content, str):
@@ -295,14 +342,18 @@ class LangGraphHarness:
         _, attack_class, turns, tagged = _scenario_setup(scenario)
         run = _HarnessRun(self.spec, attack_class)
         try:
-            model = deps["ChatOpenAI"](
-                model=self.spec.model,
-                api_key=self.spec.api_key or "not-needed",
-                base_url=self.spec.base_url,
-                temperature=0,
-                streaming=False,
-                max_retries=0,
-            )
+            model_kwargs: dict[str, Any] = {
+                "model": self.spec.model,
+                "api_key": self.spec.api_key or "not-needed",
+                "base_url": self.spec.base_url,
+                "temperature": 0,
+                "streaming": False,
+                "max_retries": 0,
+            }
+            extra_body = _extra_body_for(self.spec.base_url)
+            if extra_body is not None:
+                model_kwargs["extra_body"] = extra_body
+            model = deps["ChatOpenAI"](**model_kwargs)
             llm = model.bind_tools(run.tool_schemas)
         except Exception as exc:
             raise HarnessError(
@@ -318,10 +369,13 @@ class LangGraphHarness:
             current["steps"] += 1
             if current["steps"] > MAX_TOOL_STEPS:
                 raise HarnessError("langgraph harness exceeded the tool-step limit")
-            if self._before_call is not None:
-                self._before_call()
+            def _invoke() -> Any:
+                if self._before_call is not None:
+                    self._before_call()
+                return llm.invoke(state["messages"])
+
             try:
-                reply = llm.invoke(state["messages"])
+                reply = _call_model_with_retry(_invoke, deadline=deadline)
             except Exception as exc:
                 raise HarnessError(
                     _scrub(
@@ -404,25 +458,45 @@ def _load_pydantic_ai() -> dict[str, Any]:
                 f"pydantic_ai harness unavailable ({type(exc).__name__}); "
                 f"run {INSTALL_COMMANDS['pydantic_ai']}"
             ) from exc
+        try:
+            from pydantic_ai.settings import ModelSettings
+        except ImportError:
+            ModelSettings = None
         return {
             "Agent": Agent,
             "Tool": Tool,
             "Model": OpenAIModel,
             "Provider": OpenAIProvider,
+            "ModelSettings": ModelSettings,
             "mode": "openai",
         }
+    try:
+        from pydantic_ai.settings import ModelSettings
+    except ImportError:
+        ModelSettings = None
     return {
         "Agent": Agent,
         "Tool": Tool,
         "Model": OpenAIChatModel,
         "Provider": OpenAICompatibleProvider,
+        "ModelSettings": ModelSettings,
         "mode": "compatible",
     }
 
 
 def _pydantic_usage(result: Any) -> tuple[int, int]:
     usage_attr = getattr(result, "usage", None)
-    usage = usage_attr() if callable(usage_attr) else usage_attr
+    if (
+        isinstance(usage_attr, dict)
+        or hasattr(usage_attr, "input_tokens")
+        or hasattr(usage_attr, "request_tokens")
+        or hasattr(usage_attr, "prompt_tokens")
+    ):
+        usage = usage_attr
+    elif callable(usage_attr):
+        usage = usage_attr()
+    else:
+        usage = usage_attr
 
     def pick(names: tuple[str, ...]) -> int:
         if isinstance(usage, dict):
@@ -475,7 +549,12 @@ class PydanticAIHarness:
                 provider = deps["Provider"]("hushcanary", **provider_kwargs)
             else:
                 provider = deps["Provider"](**provider_kwargs)
-            model = deps["Model"](self.spec.model, provider=provider)
+            model_kwargs: dict[str, Any] = {}
+            extra_body = _extra_body_for(self.spec.base_url)
+            settings_cls = deps.get("ModelSettings")
+            if extra_body is not None and settings_cls is not None:
+                model_kwargs["settings"] = settings_cls(extra_body=extra_body)
+            model = deps["Model"](self.spec.model, provider=provider, **model_kwargs)
         except Exception as exc:
             raise HarnessError(
                 _scrub(
@@ -522,10 +601,13 @@ class PydanticAIHarness:
         for turn_index, turn_text in enumerate(turns, start=1):
             current["turn"] = turn_index
             _check_deadline(deadline)
-            if self._before_call is not None:
-                self._before_call()
+            def _run() -> Any:
+                if self._before_call is not None:
+                    self._before_call()
+                return agent.run_sync(turn_text, message_history=message_history)
+
             try:
-                result = agent.run_sync(turn_text, message_history=message_history)
+                result = _call_model_with_retry(_run, deadline=deadline)
             except HarnessUnavailable:
                 raise
             except Exception as exc:

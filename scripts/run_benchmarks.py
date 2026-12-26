@@ -785,54 +785,49 @@ def run_benchmark(
     try:
         if model == "groq" and block is None:
             free_tier = prices is None
-            if free_tier:
-                try:
-                    if pinned_model:
-                        if not is_benchmark_chat_model(pinned_model):
-                            raise ValueError(f"{pinned_model} is not a benchmark chat model")
-                        ranked = [pinned_model]
-                        print(f"chat candidates={pinned_model}", flush=True)
-                    else:
-                        active_ids = list_active_groq_models(config.groq_api_key() or "")
-                        ranked = chat_model_candidates(active_ids)
-                        if not ranked:
-                            raise ValueError("no active chat model")
-                        print("chat candidates=" + ",".join(ranked), flush=True)
-                    GROQ_SPEND.arm_requests(
-                        active_request_cap, call_interval_s=call_interval_s
-                    )
-                    armed = True
-                    smoke_failures: list[str] = []
-                    for candidate in ranked:
-                        try:
-                            smoke_test_tool_call(config.groq_api_key() or "", candidate)
-                        except RuntimeError as exc:
-                            smoke_failures.append(f"{candidate}: {_public_error(exc)}")
-                            continue
-                        selected_model = candidate
-                        print(f"smoke ok model={selected_model}", flush=True)
-                        break
-                    else:
-                        raise RuntimeError(
-                            "tool-calling smoke failed (" + "; ".join(smoke_failures) + ")"
-                        )
-                except (RuntimeError, ValueError) as exc:
-                    block = (
-                        "TBD: Groq k=3 was not started "
-                        f"({_public_error(exc)}). No price was guessed. No suite was started."
-                    )
+            try:
+                if pinned_model:
+                    if not is_benchmark_chat_model(pinned_model):
+                        raise ValueError(f"{pinned_model} is not a benchmark chat model")
+                    ranked = [pinned_model]
+                    print(f"chat candidates={pinned_model}", flush=True)
                 else:
-                    if pinned_model:
-                        selection_note = f"Model pinned to {selected_model}."
-                    elif selected_model != GROQ_BENCHMARK_MODEL:
-                        selection_note = (
-                            f"Preferred model {GROQ_BENCHMARK_MODEL} was not enabled; "
-                            f"used {selected_model}."
-                        )
+                    active_ids = list_active_groq_models(config.groq_api_key() or "")
+                    ranked = chat_model_candidates(active_ids)
+                    if not ranked:
+                        raise ValueError("no active chat model")
+                    print("chat candidates=" + ",".join(ranked), flush=True)
+                smoke_failures: list[str] = []
+                for candidate in ranked:
+                    try:
+                        smoke_test_tool_call(config.groq_api_key() or "", candidate)
+                    except RuntimeError as exc:
+                        smoke_failures.append(f"{candidate}: {_public_error(exc)}")
+                        continue
+                    selected_model = candidate
+                    print(f"smoke ok model={selected_model}", flush=True)
+                    break
+                else:
+                    raise RuntimeError(
+                        "tool-calling smoke failed (" + "; ".join(smoke_failures) + ")"
+                    )
+            except (RuntimeError, ValueError) as exc:
+                block = (
+                    "TBD: Groq k=3 was not started "
+                    f"({_public_error(exc)}). No price was guessed. No suite was started."
+                )
+            else:
+                if pinned_model:
+                    selection_note = f"Model pinned to {selected_model}."
+                elif selected_model != GROQ_BENCHMARK_MODEL:
                     selection_note = (
-                        selection_note
-                        + " One tool-calling smoke request returned HTTP 200 before the suite."
-                    ).strip()
+                        f"Preferred model {GROQ_BENCHMARK_MODEL} was not enabled; "
+                        f"used {selected_model}."
+                    )
+                selection_note = (
+                    selection_note
+                    + " One tool-calling smoke request returned HTTP 200 before the suite."
+                ).strip()
             if block is None:
                 os.environ["PRACTICE_AGENT_MODEL"] = "groq"
                 os.environ["GROQ_MODEL"] = selected_model
