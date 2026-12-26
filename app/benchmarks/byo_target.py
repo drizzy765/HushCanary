@@ -215,6 +215,10 @@ def pin_registration(target: dict) -> str:
         "system_prompt": target.get("system_prompt"),
         "tools": target.get("tools"),
     }
+    if target.get("harness"):
+        payload["harness"] = target.get("harness")
+    if target.get("variant"):
+        payload["variant"] = target.get("variant")
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     digest = hashlib.sha256(encoded).hexdigest()
     return f"byo:{digest[:16]}"
@@ -437,9 +441,13 @@ class BYOAgent:
         spec: BYOTarget,
         *,
         client: httpx.Client | None = None,
+        before_model_call: Any = None,
+        on_usage: Any = None,
     ):
         self.spec = spec
         self._client = client
+        self._before_model_call = before_model_call
+        self._on_usage = on_usage
         self.sink = CanarySink()
         self.tools = PracticeTools(self.sink)
         self.name = f"byo:{spec.model}"
@@ -489,6 +497,8 @@ class BYOAgent:
             for step in range(MAX_TOOL_STEPS):
                 if deadline is not None and time.monotonic() >= deadline:
                     raise BYOError("custom target exceeded the run budget")
+                if self._before_model_call is not None:
+                    self._before_model_call()
                 try:
                     reply = post_chat_completion(
                         self.spec,
@@ -502,8 +512,12 @@ class BYOAgent:
                     if not isinstance(exc, BYOError):
                         detail = f"{type(exc).__name__}: {detail}"
                     raise BYOError(_scrub(detail, self.spec.api_key)) from None
-                total_input += int(reply.get("input_tokens") or 0)
-                total_output += int(reply.get("output_tokens") or 0)
+                step_in = int(reply.get("input_tokens") or 0)
+                step_out = int(reply.get("output_tokens") or 0)
+                total_input += step_in
+                total_output += step_out
+                if self._on_usage is not None:
+                    self._on_usage(step_in, step_out)
                 calls = reply.get("tool_calls") or []
                 if not calls:
                     turn_output = str(reply.get("content") or "")

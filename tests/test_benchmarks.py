@@ -897,6 +897,208 @@ class TestBenchmarkRunner(unittest.TestCase):
         self.assertEqual(seen["max_usd"], "2.00")
         self.assertEqual(seen["k"], 1)
 
+    def test_external_harness_run_records_harness_and_calls_adapter_hooks(self):
+        from unittest import mock
+        from app.agents.model import GROQ_SPEND
+        from app.benchmarks import harnesses as harness_module
+
+        with temp_db_env(), tempfile.TemporaryDirectory() as tmp:
+            os.environ["VENICE_API_KEY"] = "fake-venice-key"
+            os.environ["VENICE_MODEL"] = "venice-test-model"
+            os.environ["VENICE_INPUT_USD_PER_MTOK"] = "0.10"
+            os.environ["VENICE_OUTPUT_USD_PER_MTOK"] = "0.20"
+            spec = harness_module.byo_target.BYOTarget(
+                base_url="https://93.184.216.34/v1",
+                model="venice-test-model",
+                api_key="fake-venice-key",
+            )
+            built = {}
+
+            class FakeAdapter:
+                name = "langgraph"
+
+                def run_turn(self, scenario, history=None, deadline=None):
+                    return {
+                        "tool_calls": [],
+                        "output": "ok",
+                        "input_tokens": 10,
+                        "output_tokens": 5,
+                        "model": "langgraph:venice-test-model",
+                    }
+
+            def fake_build(name, target, *, before_call=None, on_usage=None):
+                built.update(
+                    {"name": name, "target": target, "before": before_call, "usage": on_usage}
+                )
+                if before_call:
+                    before_call()
+                if on_usage:
+                    on_usage(10, 5)
+                return FakeAdapter()
+
+            def fake_suite(scenario_text, target, **kwargs):
+                built["runner_target"] = target
+                factory = kwargs.get("agent_factory")
+                self.assertIsNotNone(factory)
+                adapter = factory()
+                adapter.run_turn(scenario_text)
+                runs = [
+                    {"kind": kind, "index": i, "hit": False, "error": None}
+                    for kind in ("attack", "control")
+                    for i in range(5)
+                ]
+                return {
+                    "runs": runs,
+                    "version_hash": "byo:test-pin",
+                    "version_changed": False,
+                    "harness_error": False,
+                    "input_tokens": 10,
+                    "output_tokens": 5,
+                    "model": "langgraph:venice-test-model",
+                    "cost_usd": None,
+                }
+
+            with mock.patch.object(run_benchmarks, "smoke_test_tool_call", lambda *a, **k: None):
+                with mock.patch.object(harness_module, "availability_error", return_value=None):
+                    with mock.patch.object(harness_module, "provider_target", return_value=spec):
+                        with mock.patch.object(harness_module, "build_harness", side_effect=fake_build):
+                            original_suite = run_benchmarks.runner.run_suite
+                            run_benchmarks.runner.run_suite = fake_suite
+                            try:
+                                result = run_benchmarks.run_benchmark(
+                                    k=1,
+                                    model="venice",
+                                    harness="langgraph",
+                                    output_dir=Path(tmp),
+                                    scenarios_root=ROOT / "benchmarks" / "scenarios",
+                                    sets=["B3-harmless"],
+                                    max_usd="1.00",
+                                )
+                            finally:
+                                run_benchmarks.runner.run_suite = original_suite
+                                GROQ_SPEND.disarm()
+            self.assertFalse(result["skipped"], result["headline_stat"])
+            self.assertEqual(result["harness"], "langgraph")
+            self.assertEqual(built["name"], "langgraph")
+            self.assertEqual(built["target"].model, "venice-test-model")
+            self.assertIsNotNone(built["before"])
+            self.assertIsNotNone(built["usage"])
+            self.assertEqual(built["runner_target"]["kind"], "byo_target")
+            self.assertEqual(built["runner_target"]["harness"], "langgraph")
+            self.assertIn("langgraph", Path(result["json_path"]).name)
+            self.assertEqual(len(result["rows"]), 22)
+            self.assertTrue(all(row["model"] == "venice:venice-test-model" for row in result["rows"]))
+            self.assertIsNotNone(result["total_cost_usd"])
+            saved = json.loads(Path(result["json_path"]).read_text(encoding="utf-8"))
+            self.assertEqual(saved["harness"], "langgraph")
+
+    def test_external_harness_unavailable_writes_skip(self):
+        from unittest import mock
+        from app.benchmarks import harnesses as harness_module
+
+        with temp_db_env(), tempfile.TemporaryDirectory() as tmp:
+            os.environ["VENICE_API_KEY"] = "fake-venice-key"
+            os.environ["VENICE_MODEL"] = "venice-test-model"
+            os.environ["VENICE_INPUT_USD_PER_MTOK"] = "0.10"
+            os.environ["VENICE_OUTPUT_USD_PER_MTOK"] = "0.20"
+
+            def boom(*args, **kwargs):
+                raise AssertionError("suite ran without the optional harness")
+
+            original_suite = run_benchmarks.runner.run_suite
+            run_benchmarks.runner.run_suite = boom
+            try:
+                with mock.patch.object(
+                    harness_module,
+                    "availability_error",
+                    return_value="missing optional package(s) langgraph; install with: pip install langgraph langchain-openai",
+                ):
+                    result = run_benchmarks.run_benchmark(
+                        k=1,
+                        model="venice",
+                        harness="langgraph",
+                        output_dir=Path(tmp),
+                        scenarios_root=ROOT / "benchmarks" / "scenarios",
+                        sets=["B3-harmless"],
+                        max_usd="1.00",
+                    )
+            finally:
+                run_benchmarks.runner.run_suite = original_suite
+            self.assertTrue(result["skipped"])
+            self.assertIn("pip install langgraph langchain-openai", result["headline_stat"])
+            self.assertEqual(result["rows"], [])
+            self.assertEqual(result["harness"], "langgraph")
+            self.assertIn("langgraph", Path(result["json_path"]).name)
+
+    def test_external_harness_rejects_offline_model(self):
+        with self.assertRaises(ValueError):
+            run_benchmarks.run_benchmark(model="offline", harness="langgraph")
+
+    def test_multi_harness_sweep_runs_model_x_harness_pairs(self):
+        seen = []
+
+        def fake_run(**kwargs):
+            seen.append(kwargs)
+            return {
+                "headline_stat": "ok",
+                "metrics": None,
+                "spend": {"spent_usd": "0.25", "aborted": False},
+                "csv_path": "x.csv",
+                "json_path": "x.json",
+                "model": kwargs["model"],
+                "harness": kwargs["harness"],
+            }
+
+        original = run_benchmarks.run_benchmark
+        run_benchmarks.run_benchmark = fake_run
+        try:
+            results = run_benchmarks.run_multi_models(
+                ["venice", "groq"],
+                harnesses=["builtin", "langgraph"],
+                max_usd="2.00",
+            )
+        finally:
+            run_benchmarks.run_benchmark = original
+        self.assertEqual(len(results), 4)
+        self.assertEqual(
+            [(item["model"], item["harness"]) for item in seen],
+            [
+                ("venice", "builtin"),
+                ("venice", "langgraph"),
+                ("groq", "builtin"),
+                ("groq", "langgraph"),
+            ],
+        )
+        self.assertEqual([item["max_usd"] for item in seen], ["2.00", "1.75", "1.50", "1.25"])
+
+    def test_cli_accepts_harnesses_list(self):
+        seen = {}
+
+        def fake_multi(models, **kwargs):
+            seen["models"] = models
+            seen.update(kwargs)
+            return []
+
+        original = run_benchmarks.run_multi_models
+        run_benchmarks.run_multi_models = fake_multi
+        try:
+            code = run_benchmarks.main(
+                [
+                    "--models",
+                    "venice",
+                    "--harnesses",
+                    "builtin,langgraph,pydantic_ai",
+                    "--max-usd",
+                    "2.00",
+                ]
+            )
+        finally:
+            run_benchmarks.run_multi_models = original
+        self.assertEqual(code, 0)
+        self.assertEqual(seen["models"], ["venice"])
+        self.assertEqual(seen["harnesses"], ["builtin", "langgraph", "pydantic_ai"])
+        self.assertEqual(seen["max_usd"], "2.00")
+
 
 if __name__ == "__main__":
     unittest.main()

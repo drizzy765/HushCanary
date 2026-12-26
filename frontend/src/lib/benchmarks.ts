@@ -49,11 +49,25 @@ export interface LiveModelResult {
   k: number;
   provider: string;
   model_id: string;
+  harness: string;
+  harness_label: string;
   label: string;
   rules_version: string;
   classes: Partial<Record<AttackClassId, LiveClassCell>>;
   scenario_count: number;
   headline_stat: string;
+}
+
+export const HARNESS_LABELS: Record<string, string> = {
+  builtin: "Builtin loop",
+  langgraph: "LangGraph ReAct",
+  pydantic_ai: "PydanticAI",
+};
+
+function harnessInfo(value: unknown): { harness: string; label: string } {
+  const key =
+    typeof value === "string" && value.trim() ? value.trim().toLowerCase() : "builtin";
+  return { harness: key, label: HARNESS_LABELS[key] ?? key };
 }
 
 function rate(part: number, total: number): number | null {
@@ -177,7 +191,8 @@ export async function loadLiveModelResults(): Promise<LiveModelResult[]> {
       (typeof data.deepseek_model_id === "string" && data.deepseek_model_id) ||
       (typeof data.groq_model_id === "string" && data.groq_model_id) ||
       base.modelId;
-    const key = `${base.provider}:${modelId}`;
+    const harness = harnessInfo(data.harness);
+    const key = `${base.provider}:${modelId}:${harness.harness}`;
     const generated =
       typeof data.generated_at === "string" ? data.generated_at : "";
     const previous = byModel.get(key);
@@ -189,6 +204,8 @@ export async function loadLiveModelResults(): Promise<LiveModelResult[]> {
       k: Number(data.k || 1),
       provider: base.provider,
       model_id: modelId,
+      harness: harness.harness,
+      harness_label: harness.label,
       label: `${base.provider} · ${modelId}`,
       rules_version: String(data.rules_version || ""),
       classes,
