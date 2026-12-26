@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/collapsible";
 import { fetchRun, JudgeApiError, readCachedRun } from "@/lib/api";
 import { attackClassLabel, attackClassOwaspId } from "@/lib/attack-classes";
-import { GITHUB_URL } from "@/lib/format";
+import { byoHarnessLabel, GITHUB_URL } from "@/lib/format";
 import type { JudgeRunResponse } from "@/lib/types";
 
 export function RunResult({ submissionId }: { submissionId: string }) {
@@ -153,8 +153,13 @@ export function RunResult({ submissionId }: { submissionId: string }) {
         <section className="hc-card p-6">
           <div className="hc-eyebrow">Ephemeral BYO run</div>
           <p className="mt-2 text-sm text-ink-2">
-            Custom target <span className="font-mono">{result.byo.model}</span> · no database
-            write, no payout and no patched retest.
+            Custom target <span className="font-mono">{result.byo.model}</span> · Harness{" "}
+            <span className="font-mono">
+              {byoHarnessLabel(
+                result.harness ?? result.byo.harness ?? result.target.harness,
+              )}
+            </span>{" "}
+            · no database write, no payout and no patched retest.
           </p>
         </section>
       ) : (

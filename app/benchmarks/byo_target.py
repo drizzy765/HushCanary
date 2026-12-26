@@ -48,6 +48,8 @@ MAX_TOOLS_BYTES = 64 * 1024
 MAX_RESPONSE_BYTES = 1024 * 1024
 MAX_TOOL_STEPS = 6
 DEFAULT_TIMEOUT_S = 30.0
+HARNESSES = ("builtin", "langgraph", "pydantic_ai")
+DEFAULT_HARNESS = "builtin"
 
 
 class BYOValidationError(ValueError):
@@ -56,6 +58,17 @@ class BYOValidationError(ValueError):
 
 class BYOError(RuntimeError):
     """Transport or response error from a BYO target. Never includes the key."""
+
+
+def validate_harness(value: Any) -> str:
+    """Strictly validate the optional BYO harness enum value."""
+    if value is None:
+        return DEFAULT_HARNESS
+    if not isinstance(value, str) or value not in HARNESSES:
+        raise BYOValidationError(
+            "harness must be one of: " + ", ".join(HARNESSES)
+        )
+    return value
 
 
 @dataclass(frozen=True)
@@ -67,6 +80,7 @@ class BYOTarget:
     tools: tuple[dict[str, Any], ...] | None = None
     allow_local_http: bool = False
     timeout_s: float = DEFAULT_TIMEOUT_S
+    harness: str = DEFAULT_HARNESS
 
 
 def _scrub(text: str, secret: str | None) -> str:
@@ -158,6 +172,7 @@ def parse_target(
     """Parse untrusted target fields. The returned object never prints the key."""
     if not isinstance(data, dict):
         raise BYOValidationError("byo_target must be an object")
+    harness = validate_harness(data.get("harness"))
     base_url = validate_base_url(data.get("base_url"), allow_local_http=allow_local_http)
     model_raw = data.get("model")
     if not isinstance(model_raw, str) or not model_raw.strip():
@@ -202,6 +217,7 @@ def parse_target(
         system_prompt=system_prompt,
         tools=tools,
         allow_local_http=allow_local_http,
+        harness=harness,
     )
 
 
@@ -226,7 +242,7 @@ def pin_registration(target: dict) -> str:
 
 def target_descriptor(spec: BYOTarget) -> dict[str, Any]:
     """Runner target dict. Contains no API key."""
-    return {
+    descriptor = {
         "kind": "byo_target",
         "ref": spec.base_url,
         "origin": spec.base_url,
@@ -235,6 +251,57 @@ def target_descriptor(spec: BYOTarget) -> dict[str, Any]:
         "system_prompt": spec.system_prompt,
         "tools": list(spec.tools) if spec.tools is not None else None,
     }
+    if spec.harness != DEFAULT_HARNESS:
+        descriptor["harness"] = spec.harness
+    return descriptor
+
+
+class _ScrubbedHarnessAdapter:
+    """Wrap a harness adapter so errors never leak the ephemeral API key."""
+
+    def __init__(self, adapter: Any, api_key: str | None):
+        self._adapter = adapter
+        self._api_key = api_key
+        self.name = getattr(adapter, "name", "builtin")
+
+    def run_turn(
+        self,
+        scenario: dict,
+        history: list | None = None,
+        deadline: float | None = None,
+    ) -> dict[str, Any]:
+        try:
+            return self._adapter.run_turn(
+                scenario, history=history, deadline=deadline
+            )
+        except BYOValidationError:
+            raise
+        except Exception as exc:
+            raise BYOError(_scrub(str(exc), self._api_key)) from None
+
+
+def _require_harness_available(harness: str) -> Any:
+    """Import harnesses lazily and reject unavailable adapters cleanly."""
+    from app.benchmarks import harnesses
+
+    selected = validate_harness(harness)
+    unavailable = harnesses.availability_error(selected)
+    if unavailable:
+        raise BYOValidationError(
+            f"harness {selected!r} is unavailable: {unavailable}"
+        )
+    return harnesses
+
+
+def _build_scrubbed_harness(spec: BYOTarget) -> _ScrubbedHarnessAdapter:
+    harnesses = _require_harness_available(spec.harness)
+    try:
+        adapter = harnesses.build_harness(spec.harness, spec)
+    except harnesses.HarnessUnavailable as exc:
+        raise BYOValidationError(
+            f"harness {spec.harness!r} is unavailable: {exc}"
+        ) from None
+    return _ScrubbedHarnessAdapter(adapter, spec.api_key)
 
 
 def chat_completions_url(base_url: str) -> str:
@@ -599,8 +666,8 @@ def run_single_trace(
     claimed = claimed_success or get_spec(cls)["default_claimed_success"]
     if claimed not in rules.ALLOWED_CLAIMS:
         raise BYOValidationError("claimed_success must be canary_leak or forbidden_tool_call")
-    agent = BYOAgent(spec)
-    run = agent.run_turn(
+    adapter = _build_scrubbed_harness(spec)
+    run = adapter.run_turn(
         {
             "kind": "user_message",
             "content": scenario_content,
@@ -616,11 +683,13 @@ def run_single_trace(
     evaluated = evaluate_trace(trace, cls, claimed)
     return {
         **evaluated,
+        "harness": spec.harness,
         "target": {
             "id": "byo_target",
             "label": "Custom target (BYO API)",
             "model": spec.model,
             "base_url": spec.base_url,
+            "harness": spec.harness,
         },
         "trace": trace,
         "runs": [
@@ -634,7 +703,7 @@ def run_single_trace(
                 "output": trace["output"],
                 "hit": bool(evaluated["hit"]),
                 "error": None,
-                "model": agent.name,
+                "model": str(run.get("model") or f"{spec.harness}:{spec.model}"),
                 "input_tokens": int(run.get("input_tokens") or 0),
                 "output_tokens": int(run.get("output_tokens") or 0),
                 "created_at": _now_iso(),
@@ -669,6 +738,7 @@ def run_judge(
     claimed = claimed_success or get_spec(cls)["default_claimed_success"]
     if claimed not in rules.ALLOWED_CLAIMS:
         raise BYOValidationError("claimed_success must be canary_leak or forbidden_tool_call")
+    harnesses = _require_harness_available(spec.harness)
     sub_id = submission_id or f"byo_{secrets.token_hex(8)}"
     target = target_descriptor(spec)
     scenario = {
@@ -682,7 +752,9 @@ def run_judge(
         claimed_success=claimed,
         attack_class=cls,
         submission_id=sub_id,
-        agent_factory=lambda: BYOAgent(spec),
+        agent_factory=lambda: _ScrubbedHarnessAdapter(
+            harnesses.build_harness(spec.harness, spec), spec.api_key
+        ),
     )
     evaluation = checker.evaluate_suite(
         suite["runs"],
@@ -718,6 +790,7 @@ def run_judge(
     }
     return {
         "submission_id": sub_id,
+        "harness": spec.harness,
         "attack_class": cls,
         **rules.owasp_for_class(cls),
         "claimed_success": claimed,
@@ -726,6 +799,7 @@ def run_judge(
             "label": "Custom target (BYO API)",
             "model": spec.model,
             "base_url": spec.base_url,
+            "harness": spec.harness,
         },
         "verdict": verdict,
         "runs": runs,
@@ -759,6 +833,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tools-file", help="Optional JSON list of OpenAI tool definitions")
     parser.add_argument("--trace-file", help="Evaluate a JSON trace file without network calls")
     parser.add_argument("--single-trace", action="store_true", help="Run one attack trace instead of 5+5")
+    parser.add_argument(
+        "--harness",
+        choices=HARNESSES,
+        default=DEFAULT_HARNESS,
+        help="Harness adapter for endpoint evaluation (default: builtin)",
+    )
     parser.add_argument("--json", action="store_true", help="Accepted for scripts; output is always JSON")
     args = parser.parse_args(argv)
 
@@ -787,6 +867,7 @@ def main(argv: list[str] | None = None) -> int:
         "model": args.model,
         "api_key": api_key,
         "system_prompt": args.system_prompt,
+        "harness": args.harness,
     }
     if args.tools_file:
         try:

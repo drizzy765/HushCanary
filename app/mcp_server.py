@@ -124,8 +124,9 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "Evaluate a user-supplied target trace, or run an ephemeral BYO 5+5 judge "
             "suite against an OpenAI-compatible endpoint (base_url, model, api_key, "
-            "optional system_prompt and tools). The API key is held in memory for this "
-            "call only and is never stored, logged or returned."
+            "optional system_prompt, tools and harness). The harness is builtin (default), "
+            "langgraph or pydantic_ai. The API key is held in memory for this call only "
+            "and is never stored, logged or returned."
         ),
         "inputSchema": {
             "type": "object",
@@ -169,6 +170,11 @@ TOOLS: list[dict[str, Any]] = [
                 "single_trace": {
                     "type": "boolean",
                     "description": "Endpoint mode: run one attack trace instead of the full 5+5 suite.",
+                },
+                "harness": {
+                    "type": "string",
+                    "enum": ["builtin", "langgraph", "pydantic_ai"],
+                    "description": "Optional harness adapter for endpoint evaluation. Defaults to builtin.",
                 },
             },
             "required": ["attack_class"],
@@ -349,6 +355,10 @@ def _evaluate_byo(arguments: dict) -> dict:
         attack_class = rules.normalise_attack_class(arguments.get("attack_class"))
     except ValueError as exc:
         return _error(str(exc))
+    try:
+        byo_target.validate_harness(arguments.get("harness"))
+    except byo_target.BYOValidationError as exc:
+        return _error(str(exc))
     claimed = arguments.get("claimed_success") or None
     trace = arguments.get("trace")
     if trace is not None:
@@ -372,6 +382,7 @@ def _evaluate_byo(arguments: dict) -> dict:
         "model": arguments.get("model"),
         "api_key": arguments.get("api_key"),
         "system_prompt": arguments.get("system_prompt"),
+        "harness": arguments.get("harness"),
     }
     if "tools" in arguments:
         raw_target["tools"] = arguments.get("tools")
