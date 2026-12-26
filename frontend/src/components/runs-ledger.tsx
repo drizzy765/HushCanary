@@ -76,7 +76,7 @@ export function RunsLedger() {
       <PageTop eyebrow="Verified runs ledger" />
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="hc-display text-[34px] text-ink md:text-[40px]">Verified Runs Ledger</h1>
+          <h1 className="hc-display text-[36px] text-ink md:text-[44px]">Verified Runs Ledger</h1>
           <p className="mt-2 max-w-2xl text-ink-2">
             Recent judge runs with a code-decided verdict, newest first. Every row links to the
             full evidence trace and receipt.
@@ -124,7 +124,7 @@ export function RunsLedger() {
       {runs && runs.length === 0 ? (
         <section className="hc-card relative flex flex-col items-start gap-4 overflow-hidden p-8">
           <AmbientBackdrop className="absolute inset-0 opacity-80" />
-          <div className="relative inline-flex size-10 items-center justify-center rounded-xl border border-hairline bg-white text-ink-2 shadow-[var(--hc-shadow-soft)]">
+          <div className="relative inline-flex size-10 items-center justify-center rounded-xl border border-hairline bg-pane text-ink-2 shadow-[var(--hc-shadow-soft)]">
             <ClipboardList size={18} strokeWidth={1.8} aria-hidden="true" />
           </div>
           <div className="relative">

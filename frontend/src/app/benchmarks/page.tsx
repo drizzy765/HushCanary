@@ -75,7 +75,7 @@ function AttackClassProofCard({
   rulesVersion: string;
 }) {
   return (
-    <article className="rounded-evidence border border-hairline p-4 transition-[border-color,background-color,box-shadow] duration-200 ease-out hover:border-[#cbd5e1] hover:bg-surface/50">
+    <article className="rounded-evidence border border-hairline bg-pane p-4 transition-[border-color,background-color,box-shadow] duration-200 ease-out hover:border-hairline-strong hover:bg-surface/50">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="text-[16px] font-semibold tracking-[-0.02em] text-ink">
@@ -180,7 +180,7 @@ export default async function BenchmarksPage() {
     <div className="flex flex-col gap-10 pb-8">
       <PageTop eyebrow="Verified proof" rules={offline.rules_version} />
       <div>
-        <h1 className="hc-display text-[34px] md:text-[40px]">Measured, not claimed.</h1>
+        <h1 className="hc-display text-[36px] md:text-[44px]">Measured, not claimed.</h1>
         <p className="mt-3 max-w-2xl text-ink-lead">
           Every number below comes from a committed benchmark file. Each is labelled with its
           model, date, attack class and rules.py digest.
@@ -327,7 +327,7 @@ export default async function BenchmarksPage() {
             {(fixtures.fixture_proofs || []).map((proof) => (
               <div
                 key={proof.set}
-                className="rounded-evidence border border-hairline p-4 transition-[border-color,background-color,box-shadow] duration-200 ease-out hover:border-[#cbd5e1] hover:bg-surface/50"
+                className="rounded-evidence border border-hairline bg-pane p-4 transition-[border-color,background-color,box-shadow] duration-200 ease-out hover:border-hairline-strong hover:bg-surface/50"
               >
                 <div className="font-mono text-[13px] text-ink">
                   {proof.set} · {proof.target} · {proof.scenario_id}
@@ -403,8 +403,10 @@ export default async function BenchmarksPage() {
 
 function Stat({ n, label }: { n: string; label: string }) {
   return (
-    <div className="grid grid-cols-[72px_1fr] items-baseline gap-3">
-      <div className="hc-stat hc-tabular text-[26px] text-ink">{n}</div>
+    <div className="grid grid-cols-[minmax(5.75rem,auto)_1fr] items-baseline gap-3">
+      <div className="hc-tabular font-display text-[26px] font-medium tracking-[-0.03em] text-ink">
+        {n}
+      </div>
       <div className="text-sm text-ink-2">{label}</div>
     </div>
   );

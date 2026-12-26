@@ -8,19 +8,19 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { HushWingMark } from "@/components/hush-wing-mark";
 import { ServerStatusProvider, ServerWakePill } from "@/components/server-status";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { GITHUB_BLOB, GITHUB_URL, RULES_VERSION } from "@/lib/format";
 
 const NAV = [
   { href: "/judge", label: "Live Judge", match: (path: string) => path.startsWith("/judge") },
+  { href: "/benchmarks", label: "Benchmarks", match: (path: string) => path.startsWith("/benchmarks") },
   { href: "/runs", label: "Runs", match: (path: string) => path.startsWith("/runs") },
   {
     href: "/receipts",
     label: "Receipts",
     match: (path: string) => path.startsWith("/receipts"),
   },
-  { href: "/benchmarks", label: "Benchmarks", match: (path: string) => path.startsWith("/benchmarks") },
-  { href: "/#mcp", label: "MCP", match: () => false },
-  { href: "/#how-it-works", label: "How it works", match: () => false },
+  { href: "/how-it-works", label: "How it works", match: (path: string) => path.startsWith("/how-it-works") },
 ];
 
 function Brand() {
@@ -30,7 +30,7 @@ function Brand() {
         size={28}
         className="hc-wing shrink-0 transition-transform duration-200 ease-out group-hover:-rotate-3 group-hover:scale-[1.04]"
       />
-      <span className="hc-brand text-[17px] font-semibold tracking-[-0.03em]">HushCanary</span>
+      <span className="hc-brand whitespace-nowrap text-[17px] font-semibold tracking-[-0.02em]">HushCanary</span>
     </Link>
   );
 }
@@ -131,6 +131,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <div className="sm:hidden">
                   <ServerWakePill compact />
                 </div>
+                <ThemeToggle />
                 <Link href="/judge" className="hc-btn hc-btn-primary hc-nav-cta h-10 px-4 text-sm">
                   Try Live Judge →
                 </Link>
@@ -186,7 +187,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <motion.div
                   key="drawer"
                   id={drawerId}
-                  className="fixed inset-x-0 top-[var(--hc-nav-height)] z-30 max-h-[calc(100dvh-var(--hc-nav-height))] overflow-y-auto border-b border-hairline bg-white/95 shadow-[var(--hc-shadow-hover)] backdrop-blur-xl min-[901px]:hidden"
+                  className="fixed inset-x-0 top-[var(--hc-nav-height)] z-30 max-h-[calc(100dvh-var(--hc-nav-height))] overflow-y-auto border-b border-hairline bg-[color-mix(in_srgb,var(--pane)_95%,transparent)] shadow-[var(--hc-shadow-hover)] backdrop-blur-xl min-[901px]:hidden"
                   initial={reduce ? false : { height: 0, opacity: 0, y: -8 }}
                   animate={{ height: "auto", opacity: 1, y: 0 }}
                   exit={reduce ? { opacity: 0 } : { height: 0, opacity: 0, y: -8 }}
@@ -207,8 +208,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             ) : null}
           </AnimatePresence>
           <div className="hc-main">{children}</div>
-          <footer className="border-t border-hairline bg-white/90">
-            <div className="mx-auto flex w-[min(100%-32px,1180px)] flex-wrap items-center justify-between gap-4 py-6 text-[13px] text-ink-muted">
+          <footer className="hc-footer">
+            <div className="mx-auto flex w-[min(100%-32px,1152px)] flex-wrap items-center justify-between gap-4 py-6 text-[13px] text-ink-muted">
               <Link href="/" className="flex items-center gap-2 text-ink no-underline">
                 <HushWingMark size={20} />
                 <span className="hc-brand font-semibold">HushCanary</span>
@@ -217,14 +218,17 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Link href="/judge" className="hc-link text-[13px]">
                   Live Judge
                 </Link>
+                <Link href="/benchmarks" className="hc-link text-[13px]">
+                  Benchmarks
+                </Link>
                 <Link href="/runs" className="hc-link text-[13px]">
                   Runs
                 </Link>
                 <Link href="/receipts" className="hc-link text-[13px]">
                   Receipts
                 </Link>
-                <Link href="/benchmarks" className="hc-link text-[13px]">
-                  Benchmarks
+                <Link href="/how-it-works" className="hc-link text-[13px]">
+                  How it works
                 </Link>
                 <Link href="/#mcp" className="hc-link text-[13px]">
                   MCP setup
