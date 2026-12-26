@@ -466,7 +466,9 @@ def smoke_test_tool_call(
         ],
         "tool_choice": {"type": "function", "function": {"name": "ping"}},
         "temperature": 0,
-        "max_tokens": 32,
+        # Reasoning models can spend tokens reasoning before emitting the forced
+        # tool call; 32 truncates the response before any tool call appears.
+        "max_tokens": 256,
     }
     if "deepseek" in chat_url:
         payload["thinking"] = {"type": "disabled"}
@@ -953,10 +955,9 @@ def run_benchmark(
                 os.environ["VENICE_MODEL"] = selected_model
                 selection_note = (
                     f"Model pinned to {selected_model} on Venice AI "
-                    "(https://api.venice.ai/api/v1, zero-retention private tier for "
-                    "open-weight models). Measured USD cost uses VENICE_INPUT_USD_PER_MTOK "
-                    "and VENICE_OUTPUT_USD_PER_MTOK when set. One tool-calling smoke "
-                    "request returned HTTP 200 before the suite."
+                    "(https://api.venice.ai/api/v1). Measured USD cost uses "
+                    "VENICE_INPUT_USD_PER_MTOK and VENICE_OUTPUT_USD_PER_MTOK when set. "
+                    "One tool-calling smoke request returned HTTP 200 before the suite."
                 )
                 print(
                     f"venice pass model={selected_model} cap="
