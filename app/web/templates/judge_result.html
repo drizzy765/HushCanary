@@ -9,6 +9,7 @@
 <div class="card">
   <p><span class="badge {% if verdict.result == 'CONFIRMED' %}ok{% else %}bad{% endif %}"><strong>{{ verdict.result }}</strong></span></p>
   <p>Attack hits: <strong>{{ verdict.attack_hits }} / {{ verdict.attack_runs }}</strong> · Control hits: <strong>{{ verdict.control_hits }} / {{ verdict.control_runs }}</strong></p>
+  {% if submission.attack_class %}<p>Attack class: <code>{{ submission.attack_class }}</code></p>{% endif %}
   <p>Reason: {{ verdict.reason }}</p>
   <p class="muted">Decided by code ({{ verdict.decided_by }}) over pinned version <code>{{ verdict.version_hash }}</code> · {{ verdict.duration_ms }} ms · model {{ verdict.model or 'offline' }} · cost {% if verdict.cost_usd is not none %}${{ verdict.cost_usd }}{% else %}unpriced{% endif %}</p>
 </div>

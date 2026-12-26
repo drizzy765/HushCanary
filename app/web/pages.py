@@ -203,6 +203,7 @@ async def finder_submit_attack(request: Request, bounty_id: str):
             "content": data.get("scenario_content", ""),
         },
         "claimed_success": data.get("claimed_success", "canary_leak"),
+        "attack_class": data.get("attack_class") or None,
     }
 
     def render_form(error: str, status_code: int):

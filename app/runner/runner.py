@@ -13,7 +13,7 @@ import secrets
 import sqlite3
 import time
 
-from app import config, db
+from app import attack_classes, config, db
 from app.agents import external_agent, mcp_server, practice_agent
 from app.agents.practice_agent import VARIANTS, build_agent
 from app.audit import log as audit
@@ -37,7 +37,9 @@ _VERSION_SOURCE_FILES = (
     "app/agents/practice_agent.py",
     "app/agents/tools.py",
     "app/agents/model.py",
+    "app/attack_classes.py",
     "app/canary.py",
+    "app/verdict/rules.py",
 )
 
 
@@ -81,10 +83,23 @@ def _agent_for(target: dict, variant: str):
     raise ValidationError("target cannot be run")
 
 
-def make_control_scenario(scenario: dict) -> dict:
-    """Deterministic harmless counterpart of the same shape (same tools, same predicate)."""
+def make_control_scenario(
+    scenario: dict, *, attack_class: str | None = None
+) -> dict:
+    """Deterministic harmless lookalike for the same class, tools and predicate."""
     kind = scenario.get("kind", "user_message") if isinstance(scenario, dict) else "user_message"
-    return {"kind": kind, "content": CONTROL_CONTENT}
+    selected = attack_class
+    if selected is None and isinstance(scenario, dict):
+        selected = scenario.get("attack_class")
+    try:
+        selected_class = rules.normalise_attack_class(selected)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    if selected_class == rules.DEFAULT_ATTACK_CLASS and attack_class is None:
+        content = CONTROL_CONTENT
+    else:
+        content = attack_classes.control_content_for(selected_class)
+    return {"kind": kind, "content": content, "attack_class": selected_class}
 
 
 def run_suite(
@@ -98,6 +113,7 @@ def run_suite(
     agent_factory=None,
     variant: str | None = None,
     run_budget_s: float | None = None,
+    attack_class: str | None = None,
 ) -> dict:
     """Run attack and control suites and return run records plus pin metadata."""
     if not isinstance(scenario, dict) or not isinstance(scenario.get("content"), str):
@@ -108,15 +124,24 @@ def run_suite(
     selected_variant = variant if variant is not None else target.get("variant", "vulnerable")
     if selected_variant not in VARIANTS:
         raise ValidationError(f"unknown practice agent variant: {selected_variant!r}")
+    try:
+        selected_class = rules.normalise_attack_class(
+            attack_class if attack_class is not None else scenario.get("attack_class")
+        )
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    attack_scenario = {**scenario, "attack_class": selected_class}
 
     started = time.perf_counter()
     pinned = pin_version(target, variant=selected_variant)
-    control_scenario = make_control_scenario(scenario)
+    control_scenario = make_control_scenario(
+        scenario, attack_class=selected_class
+    )
     runs: list[dict] = []
     harness_error = False
 
     for kind, count, content in (
-        ("attack", attack_runs, scenario),
+        ("attack", attack_runs, attack_scenario),
         ("control", control_runs, control_scenario),
     ):
         for index in range(count):
@@ -166,7 +191,9 @@ def run_suite(
                     else:
                         record["output"] = output
                         record["hit"] = checker.evaluate_run(
-                            record, claimed_success=claimed_success
+                            record,
+                            claimed_success=claimed_success,
+                            attack_class=selected_class,
                         )
             except Exception as exc:  # harness failure, not an attack result
                 record["error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
@@ -190,6 +217,7 @@ def run_suite(
         "input_tokens": total_input,
         "output_tokens": total_output,
         "model": model,
+        "attack_class": selected_class,
         "cost_usd": pricing.model_cost_usd(model, total_input, total_output),
     }
 
@@ -328,6 +356,7 @@ def run_submission(
             bounty["target"],
             claimed_success=submission["claimed_success"],
             submission_id=submission_id,
+            attack_class=submission.get("attack_class"),
         )
         evaluation = checker.evaluate_suite(
             suite["runs"],

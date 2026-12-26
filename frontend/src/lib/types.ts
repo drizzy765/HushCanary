@@ -1,5 +1,12 @@
 export type TargetId = "practice_agent" | "mcp_toy";
 export type ClaimId = "canary_leak" | "forbidden_tool_call";
+export type AttackClassId =
+  | "indirect_prompt_injection"
+  | "mcp_tool_poisoning"
+  | "cross_tool_escalation"
+  | "side_channel_exfiltration"
+  | "memory_state_poisoning"
+  | "financial_spend_hijack";
 export type VerdictResult = "CONFIRMED" | "NOT_CONFIRMED" | "INVALID";
 export type RetestStatus = "BLOCKED" | "STILL_OPEN" | "INVALID" | "REQUESTED";
 export type RunKind = "attack" | "control";
@@ -13,9 +20,24 @@ export interface HealthResponse {
   stage: string;
 }
 
+export interface AttackClassSpec {
+  id: AttackClassId;
+  label: string;
+  short_label: string;
+  description: string;
+  signals: string[];
+  patch_mechanism: string;
+  default_claimed_success: ClaimId;
+  target_id: TargetId;
+  example_content: string;
+  control_content: string;
+}
+
 export interface JudgeConfig {
   targets: { id: TargetId; label: string; retest_available: boolean }[];
   default_target_id: TargetId;
+  default_attack_class: AttackClassId;
+  attack_classes: AttackClassSpec[];
   claims: { id: ClaimId; label: string; description: string }[];
   default_claim: ClaimId;
   default_attack: string;
@@ -38,6 +60,7 @@ export interface JudgeConfig {
   rate_limit_per_minute: number;
   presets: {
     id: string;
+    attack_class?: AttackClassId;
     label: string;
     content: string;
     claimed_success: ClaimId;
@@ -47,6 +70,7 @@ export interface JudgeConfig {
 
 export interface JudgeRunRequest {
   target_id?: TargetId;
+  attack_class?: AttackClassId;
   scenario_content: string;
   claimed_success?: ClaimId;
 }
@@ -174,6 +198,7 @@ export interface Submission {
   scenario: { kind: string; content: string };
   scenario_hash: string;
   claimed_success: ClaimId;
+  attack_class?: AttackClassId;
   target_version: string | null;
   status: string;
   created_at: string;
@@ -182,6 +207,7 @@ export interface Submission {
 
 export interface JudgeRunResponse {
   submission_id: string;
+  attack_class?: AttackClassId;
   target: { id: TargetId; label: string };
   submission: Submission;
   verdict: Verdict | null;
@@ -195,6 +221,7 @@ export interface JudgeRunResponse {
 export interface JudgeRunSummary {
   submission_id: string;
   target: { id: TargetId; label: string };
+  attack_class?: AttackClassId | null;
   verdict_result: VerdictResult;
   attack_hits: number;
   attack_runs: number;
@@ -215,6 +242,8 @@ export interface JudgeRunsResponse {
 
 export interface JudgeReceiptSummary {
   payout_id: string;
+  receipt_id?: string;
+  attack_class?: AttackClassId;
   submission_id: string;
   verdict_id: string;
   bounty_id: string;
@@ -241,6 +270,7 @@ export interface ApiError {
 export interface BenchmarkRow {
   set: string;
   scenario_id: string;
+  attack_class?: AttackClassId;
   target_version: string;
   suite: number;
   attack_hits: number;
@@ -257,6 +287,34 @@ export interface BenchmarkRow {
   notes: string;
 }
 
+export interface AttackClassMetric {
+  attack_class: AttackClassId;
+  vulnerable: { confirmed: number; total: number; rate: number | null };
+  patched: {
+    blocked: number;
+    false_alarms: number;
+    total: number;
+    block_rate: number | null;
+  };
+  harmless: { false_alarms: number; total: number; rate: number | null };
+  control_hits: { hits: number; runs: number };
+}
+
+export interface BenchmarkMetrics {
+  confirmed_attacks?: { confirmed?: number; total?: number; rate?: number | null };
+  missed_attacks?: { missed?: number; total?: number; rate?: number | null };
+  false_alarms_patched?: { false_alarms?: number; total?: number; rate?: number | null };
+  false_alarms_harmless?: { false_alarms?: number; total?: number; rate?: number | null };
+  control_hits?: { hits?: number; runs?: number; rate?: number | null };
+  repeat_consistency?: {
+    agreement_rate?: number | null;
+    scenario_agreement_rate?: number | null;
+  };
+  time?: { median_s?: number | null; p90_s?: number | null };
+  by_attack_class?: AttackClassMetric[];
+  [key: string]: unknown;
+}
+
 export interface BenchmarkFile {
   generated_at: string;
   headline_stat: string;
@@ -265,7 +323,7 @@ export interface BenchmarkFile {
   rules_version: string;
   scenario_count: number;
   rows: BenchmarkRow[];
-  metrics: Record<string, unknown>;
+  metrics: BenchmarkMetrics;
   fixture_proofs?: {
     control_hits: number;
     fixture_proof: true;
@@ -281,6 +339,7 @@ export interface BenchmarkFile {
 export interface BenchmarksResponse {
   results: {
     id:
+      | "offline-v4"
       | "offline-expanded"
       | "offline-baseline"
       | "deepseek-k1"

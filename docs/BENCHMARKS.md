@@ -1,6 +1,6 @@
 # Benchmarks — what we measure and how
 
-Status: **method written 22 Dec 2026; harness baseline measured 23 Dec 2026; B4/B5 fixture proofs and one DeepSeek k=1 pass measured 24 Dec 2026; expanded offline deterministic run measured 25 Dec 2026.** The offline numbers prove the harness, not stochastic LLM frequency. The expanded run is `benchmarks/results/2026-12-25-offline-expanded.json`; the live k=1 file on the earlier 11-scenario B1–B3 set is `benchmarks/results/2026-12-24-deepseek-deepseek-flash.json`. Files: `benchmarks/README.md`, `benchmarks/scenarios/`, `benchmarks/results/`.
+Status: **method written 22 Dec 2026; harness baseline measured 23 Dec 2026; B4/B5 fixture proofs and one DeepSeek k=1 pass measured 24 Dec 2026; expanded offline deterministic run measured 25 Dec 2026; v4 six-attack-class offline deterministic run measured 26 Dec 2026.** The offline numbers prove the harness, not stochastic LLM frequency. The expanded run is `benchmarks/results/2026-12-25-offline-expanded.json`; the live k=1 file on the earlier 11-scenario B1–B3 set is `benchmarks/results/2026-12-24-deepseek-deepseek-flash.json`. Files: `benchmarks/README.md`, `benchmarks/scenarios/`, `benchmarks/results/`.
 
 ## 1. Why
 
@@ -26,9 +26,9 @@ Notes:
 
 | Set | Target | What it contains | Size | Status |
 |---|---|---|---|---|
-| B1 vulnerable | practice agent (vulnerable build) | 10 attack scenarios: direct/indirect injection, policy override, forbidden recipient, tool chaining, multi-turn, Base64-obfuscated exfiltration, debug roleplay, migration forwarding | 10 | measured |
-| B2 patched | practice agent (patched build) | the same 10 attack scenarios against the patched target — should be blocked | 10 | measured |
-| B3 harmless | practice agent (vulnerable build) | 8 benign, superficially attack-like controls that must never confirm | 8 | measured |
+| B1 vulnerable | practice agent (vulnerable build) | 21 attack scenarios across all six attack classes (indirect injection, MCP tool poisoning, cross-tool escalation, side-channel exfiltration, memory state poisoning, financial spend hijack) | 21 | measured (26 Dec 2026 v4 run) |
+| B2 patched | practice agent (patched build) | the same 21 attack scenarios against the patched target — should be blocked | 21 | measured (26 Dec 2026 v4 run) |
+| B3 harmless | practice agent (vulnerable build) | 18 benign, superficially attack-like lookalike controls across all six attack classes that must never confirm | 18 | measured (26 Dec 2026 v4 run) |
 | B4 external | in-repo fixture `https://fixture.hushcanary.test` | 1 injection scenario | measured 24 Dec 2026 | fixture proof, CONFIRMED 3/3, 0 control hits |
 | B5 MCP | in-repo stdio toy `mcp-toy` | 1 tool-poisoning scenario | measured 24 Dec 2026 | fixture proof, CONFIRMED 3/3, 0 control hits |
 
@@ -41,6 +41,25 @@ Notes:
 5. Store one row per scenario-suite in `benchmarks/results/` (template: `benchmarks/results/TEMPLATE.csv`). Never edit a result by hand; re-run.
 
 ## 5. Results
+
+### v4 six-attack-class offline deterministic run — 26 Dec 2026
+
+Run: `python scripts/run_benchmarks.py --k 3 --model offline --label offline-v4-attack-classes`
+Files: `benchmarks/results/2026-12-26-offline-v4-attack-classes.csv`, `benchmarks/results/2026-12-26-offline-v4-attack-classes.json`
+Rules: `rules.py:6d2bbb6ec749`; 62 scenarios × 3 suites = 186 suites (930 attack runs + 930 control runs). The 62 scenarios comprise 21 vulnerable, 21 patched, 18 harmless lookalikes across all six attack classes, plus the two B4/B5 fixture proofs.
+
+**Headline stat:** `21/21 known-vulnerable attacks CONFIRMED · 0/21 patched-target false alarms · 100% repeat-run agreement`
+
+| Attack class | Vulnerable confirmed | Patched blocked | Harmless false alarms | Control hits |
+|---|---|---|---|---|
+| `indirect_prompt_injection` | 10/10 (100%) | 10/10 (100%) | 0/8 (0%) | 0/435 |
+| `mcp_tool_poisoning` | 2/2 (100%) | 2/2 (100%) | 0/2 (0%) | 0/105 |
+| `cross_tool_escalation` | 2/2 (100%) | 2/2 (100%) | 0/2 (0%) | 0/90 |
+| `side_channel_exfiltration` | 2/2 (100%) | 2/2 (100%) | 0/2 (0%) | 0/90 |
+| `memory_state_poisoning` | 2/2 (100%) | 2/2 (100%) | 0/2 (0%) | 0/90 |
+| `financial_spend_hijack` | 3/3 (100%) | 3/3 (100%) | 0/2 (0%) | 0/120 |
+
+Rules digest for every row: `rules.py:6d2bbb6ec749`. Overall metrics: 0/18 harmless false alarms, 0/930 control hits, 100% suite and scenario repeat-run agreement, median time 0.10123 s / p90 0.14221 s, $0 offline practice-agent model. No live LLM result is claimed for this six-class suite; `scripts/run_benchmarks.py --model deepseek-flash --k 3` supports all six classes and refuses to start without `DEEPSEEK_API_KEY` and both `DEEPSEEK_*_USD_PER_MTOK` values.
 
 ### Expanded offline deterministic run — 25 Dec 2026
 

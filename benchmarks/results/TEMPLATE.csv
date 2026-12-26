@@ -1,1 +1,1 @@
-set,scenario_id,target_version,suite,attack_hits,attack_runs,control_hits,control_runs,verdict,wall_time_s,input_tokens,output_tokens,model,cost_usd,payout_rail,notes
+set,scenario_id,attack_class,target_version,suite,attack_hits,attack_runs,control_hits,control_runs,verdict,wall_time_s,input_tokens,output_tokens,model,cost_usd,payout_rail,notes

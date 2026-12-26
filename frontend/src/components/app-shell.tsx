@@ -19,6 +19,7 @@ const NAV = [
     match: (path: string) => path.startsWith("/receipts"),
   },
   { href: "/benchmarks", label: "Benchmarks", match: (path: string) => path.startsWith("/benchmarks") },
+  { href: "/#mcp", label: "MCP", match: () => false },
   { href: "/#how-it-works", label: "How it works", match: () => false },
 ];
 
@@ -224,6 +225,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </Link>
                 <Link href="/benchmarks" className="hc-link text-[13px]">
                   Benchmarks
+                </Link>
+                <Link href="/#mcp" className="hc-link text-[13px]">
+                  MCP setup
                 </Link>
                 <a
                   href={GITHUB_URL}

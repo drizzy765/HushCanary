@@ -7,6 +7,8 @@ from collections import Counter, defaultdict
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from app.verdict import rules
+
 VULNERABLE_SET = "B1-vulnerable"
 PATCHED_SET = "B2-patched"
 HARMLESS_SET = "B3-harmless"
@@ -132,6 +134,49 @@ def aggregate(rows: list[dict]) -> dict:
     if agreement_rate is not None:
         headline += f" · {agreement_rate:.0%} repeat-run agreement"
 
+    key_class: dict[tuple[str, str], str] = {}
+    for row in rows:
+        key = (row.get("set", ""), row.get("scenario_id", ""))
+        if key not in key_class:
+            key_class[key] = str(row.get("attack_class") or rules.DEFAULT_ATTACK_CLASS)
+
+    by_attack_class: list[dict] = []
+    for attack_class in rules.ATTACK_CLASSES:
+        class_keys = [key for key, value in key_class.items() if value == attack_class]
+        vuln_keys = [key for key in class_keys if key[0] == VULNERABLE_SET]
+        patched_keys = [key for key in class_keys if key[0] == PATCHED_SET]
+        harmless_keys = [key for key in class_keys if key[0] == HARMLESS_SET]
+        class_rows = [row for row in rows if str(row.get("attack_class") or rules.DEFAULT_ATTACK_CLASS) == attack_class]
+        vuln_confirmed_c = sum(1 for key in vuln_keys if primary[key] == "CONFIRMED")
+        patched_confirmed_c = sum(1 for key in patched_keys if primary[key] == "CONFIRMED")
+        patched_blocked_c = sum(1 for key in patched_keys if primary[key] == "NOT_CONFIRMED")
+        harmless_false_c = sum(1 for key in harmless_keys if primary[key] == "CONFIRMED")
+        by_attack_class.append(
+            {
+                "attack_class": attack_class,
+                "vulnerable": {
+                    "confirmed": vuln_confirmed_c,
+                    "total": len(vuln_keys),
+                    "rate": _rate(vuln_confirmed_c, len(vuln_keys)),
+                },
+                "patched": {
+                    "blocked": patched_blocked_c,
+                    "false_alarms": patched_confirmed_c,
+                    "total": len(patched_keys),
+                    "block_rate": _rate(patched_blocked_c, len(patched_keys)),
+                },
+                "harmless": {
+                    "false_alarms": harmless_false_c,
+                    "total": len(harmless_keys),
+                    "rate": _rate(harmless_false_c, len(harmless_keys)),
+                },
+                "control_hits": {
+                    "hits": sum(int(row.get("control_hits") or 0) for row in class_rows),
+                    "runs": sum(int(row.get("control_runs") or 0) for row in class_rows),
+                },
+            }
+        )
+
     return {
         "confirmed_attacks": {
             "confirmed": vuln_confirmed,
@@ -175,4 +220,5 @@ def aggregate(rows: list[dict]) -> dict:
             "unpriced_suites": unpriced,
         },
         "headline_stat": headline,
+        "by_attack_class": by_attack_class,
     }

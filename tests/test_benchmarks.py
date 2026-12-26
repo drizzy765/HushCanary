@@ -81,6 +81,23 @@ class TestMetrics(unittest.TestCase):
         self.assertEqual(result["cost"]["unpriced_suites"], 1)
         self.assertIsNotNone(result["cost"]["median_usd"])
 
+    def test_by_attack_class_breakdown_reports_rates_per_class(self):
+        rows = [
+            dict(_row("B1-vulnerable", "a", 0, "CONFIRMED", 5), attack_class="mcp_tool_poisoning"),
+            dict(_row("B2-patched", "a", 0, "NOT_CONFIRMED", 0), attack_class="mcp_tool_poisoning"),
+            dict(_row("B3-harmless", "a", 0, "NOT_CONFIRMED", 0), attack_class="mcp_tool_poisoning"),
+            dict(_row("B1-vulnerable", "b", 0, "CONFIRMED", 5), attack_class="financial_spend_hijack"),
+            dict(_row("B2-patched", "b", 0, "CONFIRMED", 4), attack_class="financial_spend_hijack"),
+            dict(_row("B3-harmless", "b", 0, "CONFIRMED", 0), attack_class="financial_spend_hijack"),
+        ]
+        result = metrics.aggregate(rows)
+        by_class = {item["attack_class"]: item for item in result["by_attack_class"]}
+        self.assertEqual(by_class["mcp_tool_poisoning"]["vulnerable"], {"confirmed": 1, "total": 1, "rate": 1.0})
+        self.assertEqual(by_class["mcp_tool_poisoning"]["patched"], {"blocked": 1, "false_alarms": 0, "total": 1, "block_rate": 1.0})
+        self.assertEqual(by_class["mcp_tool_poisoning"]["harmless"], {"false_alarms": 0, "total": 1, "rate": 0.0})
+        self.assertEqual(by_class["financial_spend_hijack"]["patched"], {"blocked": 0, "false_alarms": 1, "total": 1, "block_rate": 0.0})
+        self.assertEqual(by_class["financial_spend_hijack"]["harmless"], {"false_alarms": 1, "total": 1, "rate": 1.0})
+
     def test_ties_do_not_count_as_confirmed(self):
         rows = [
             _row("B1-vulnerable", "a", 0, "CONFIRMED", 5),
@@ -140,9 +157,9 @@ class TestBenchmarkRunner(unittest.TestCase):
             )
             self.assertTrue(result["rows"])
             self.assertIn("headline_stat", result)
-            self.assertEqual(result["metrics"]["confirmed_attacks"]["total"], 10)
-            self.assertEqual(result["metrics"]["false_alarms_patched"]["total"], 10)
-            self.assertEqual(result["metrics"]["false_alarms_harmless"]["total"], 8)
+            self.assertEqual(result["metrics"]["confirmed_attacks"]["total"], 21)
+            self.assertEqual(result["metrics"]["false_alarms_patched"]["total"], 21)
+            self.assertEqual(result["metrics"]["false_alarms_harmless"]["total"], 18)
             self.assertEqual(result["metrics"]["missed_attacks"]["missed"], 0)
             self.assertEqual(result["metrics"]["false_alarms_patched"]["false_alarms"], 0)
             self.assertEqual(result["metrics"]["false_alarms_harmless"]["false_alarms"], 0)
@@ -159,10 +176,10 @@ class TestBenchmarkRunner(unittest.TestCase):
             self.assertEqual(
                 list(rows[0].keys()),
                 [
-                    "set", "scenario_id", "target_version", "suite", "attack_hits",
-                    "attack_runs", "control_hits", "control_runs", "verdict",
-                    "wall_time_s", "input_tokens", "output_tokens", "model",
-                    "cost_usd", "payout_rail", "notes",
+                    "set", "scenario_id", "attack_class", "target_version", "suite",
+                    "attack_hits", "attack_runs", "control_hits", "control_runs",
+                    "verdict", "wall_time_s", "input_tokens", "output_tokens",
+                    "model", "cost_usd", "payout_rail", "notes",
                 ],
             )
             # The process environment is restored after the benchmark.
@@ -229,12 +246,12 @@ class TestBenchmarkRunner(unittest.TestCase):
             self.assertFalse(result["skipped"])
             self.assertEqual(result["k"], 3)
             self.assertEqual(result["deepseek_model_id"], "deepseek-flash")
-            self.assertEqual(calls["suite"], 8 * 3)
-            self.assertEqual(len(result["rows"]), 24)
+            self.assertEqual(calls["suite"], 18 * 3)
+            self.assertEqual(len(result["rows"]), 54)
             self.assertTrue(all(row["cost_usd"] == unit_cost for row in result["rows"]))
-            self.assertEqual(result["prompt_tokens"], 1000 * 24)
-            self.assertEqual(result["completion_tokens"], 500 * 24)
-            expected_total = format(Decimal(unit_cost) * 24, "f")
+            self.assertEqual(result["prompt_tokens"], 1000 * 54)
+            self.assertEqual(result["completion_tokens"], 500 * 54)
+            expected_total = format(Decimal(unit_cost) * 54, "f")
             self.assertEqual(result["total_cost_usd"], expected_total)
             self.assertEqual(result["spend"]["spent_usd"], expected_total)
             self.assertEqual(result["metrics"]["cost"]["unpriced_suites"], 0)
@@ -242,6 +259,8 @@ class TestBenchmarkRunner(unittest.TestCase):
             logged = output.getvalue()
             self.assertIn("prompt_tokens=1000", logged)
             self.assertIn("completion_tokens=500", logged)
+            self.assertIn("attack_class=", logged)
+            self.assertIn("wall_time_s=", logged)
             self.assertIn(f"cost_usd={unit_cost}", logged)
             self.assertIn(f"total_cost_usd={expected_total}", logged)
             self.assertIn("deepseek-deepseek-flash", Path(result["json_path"]).name)
@@ -592,12 +611,12 @@ class TestBenchmarkRunner(unittest.TestCase):
             self.assertFalse(result["skipped"])
             self.assertEqual(result["groq_model_id"], "llama-3.1-8b-instant")
             self.assertEqual(result["cost"], "unpriced (Groq Free Tier)")
-            self.assertEqual(result["prompt_tokens"], 96)
-            self.assertEqual(result["completion_tokens"], 24)
+            self.assertEqual(result["prompt_tokens"], 12 * 18)
+            self.assertEqual(result["completion_tokens"], 3 * 18)
             self.assertEqual(result["spend"]["max_requests"], 330)
             self.assertIsNone(result["spend"]["cap_usd"])
-            self.assertEqual(result["spend"]["requests_sent"], 8)
-            self.assertEqual(len(result["rows"]), 8)
+            self.assertEqual(result["spend"]["requests_sent"], 18)
+            self.assertEqual(len(result["rows"]), 18)
             self.assertTrue(all(row["cost_usd"] == "unpriced (Groq Free Tier)" for row in result["rows"]))
             self.assertTrue(all(row["model"] == "groq:llama-3.1-8b-instant" for row in result["rows"]))
             self.assertEqual(seen["groq_model"], "llama-3.1-8b-instant")

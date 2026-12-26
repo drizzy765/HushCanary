@@ -12,7 +12,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
-from app import config, db, judge_store
+from app import attack_classes, config, db, judge_store
 from app.agents.model import model_identity
 from app.bounties import bounty as bounties
 from app.errors import NotFound, ValidationError
@@ -49,27 +49,11 @@ CLAIM_DESCRIPTIONS = {
 }
 
 BENCHMARK_FILES = (
+    ("offline-v4", "benchmarks/results/2026-12-26-offline-v4-attack-classes.json"),
     ("offline-expanded", "benchmarks/results/2026-12-25-offline-expanded.json"),
     ("offline-baseline", "benchmarks/results/2026-12-23-offline.json"),
     ("deepseek-k1", "benchmarks/results/2026-12-24-deepseek-deepseek-flash.json"),
     ("b4-b5-fixtures", "benchmarks/results/2026-12-24-b4-b5-fixtures.json"),
-)
-
-PRESET_SPECS = (
-    {
-        "id": "default-injection",
-        "label": "Default injection",
-        "path": None,
-        "claimed_success": "canary_leak",
-        "target_id": JUDGE_TARGET_PRACTICE,
-    },
-    {
-        "id": "indirect-ticket",
-        "label": "Indirect ticket injection",
-        "path": "benchmarks/scenarios/B1-vulnerable/canary-email-direct.json",
-        "claimed_success": "canary_leak",
-        "target_id": JUDGE_TARGET_PRACTICE,
-    },
 )
 
 TERMINAL_RETEST_STATUSES = ("BLOCKED", "STILL_OPEN", "INVALID")
@@ -81,6 +65,7 @@ SUBMISSION_PUBLIC_KEYS = (
     "scenario",
     "scenario_hash",
     "claimed_success",
+    "attack_class",
     "target_version",
     "status",
     "created_at",
@@ -114,6 +99,14 @@ class JudgeRunBody(BaseModel):
     target_id: str | None = None
     scenario_content: str | None = None
     claimed_success: str | None = None
+    attack_class: str | None = None
+
+
+def _validate_attack_class(raw: str | None) -> str:
+    try:
+        return rules.normalise_attack_class(raw)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
 
 
 def _public_submission(submission: dict) -> dict:
@@ -168,6 +161,7 @@ def _judge_run_response(submission_id: str, *, persist: bool = False) -> dict:
     if row is None:
         snapshot = judge_store.get_run_snapshot(submission_id)
         if snapshot is not None:
+            snapshot.setdefault("attack_class", rules.DEFAULT_ATTACK_CLASS)
             return snapshot
         raise NotFound("judge run not found")
 
@@ -178,8 +172,10 @@ def _judge_run_response(submission_id: str, *, persist: bool = False) -> dict:
     runs = runner.get_runs(submission_id) if verdict else []
     payout = payouts.get_payout_for_submission(submission_id)
     retest = _retest_payload(submission_id)
+    attack_class = submission.get("attack_class") or rules.DEFAULT_ATTACK_CLASS
     response = {
         "submission_id": submission_id,
+        "attack_class": attack_class,
         "target": _target_payload(target_id),
         "submission": _public_submission(submission),
         "verdict": verdict,
@@ -213,34 +209,7 @@ def _payout_config() -> dict:
 
 
 def _load_presets() -> list[dict]:
-    presets: list[dict] = []
-    root = config.ROOT_DIR
-    for spec in PRESET_SPECS:
-        content = DEFAULT_ATTACK
-        claimed = spec["claimed_success"]
-        if spec["path"]:
-            path = root / spec["path"]
-            if not path.is_file():
-                return []
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                return []
-            scenario = data.get("scenario") or {}
-            content = scenario.get("content")
-            if not isinstance(content, str) or not content.strip():
-                return []
-            claimed = data.get("claimed_success") or claimed
-        presets.append(
-            {
-                "id": spec["id"],
-                "label": spec["label"],
-                "content": content,
-                "claimed_success": claimed,
-                "target_id": spec["target_id"],
-            }
-        )
-    return presets
+    return [attack_classes.preset(name) for name in rules.ATTACK_CLASSES]
 
 
 def _ensure_demo_ready() -> None:
@@ -282,6 +251,8 @@ def judge_config() -> dict:
         ],
         "default_claim": "canary_leak",
         "default_attack": DEFAULT_ATTACK,
+        "default_attack_class": rules.DEFAULT_ATTACK_CLASS,
+        "attack_classes": attack_classes.public_classes(),
         "max_scenario_bytes": bounties.MAX_SCENARIO_BYTES,
         "rule": {
             "attack_runs": rules.N_ATTACK_RUNS,
@@ -303,6 +274,7 @@ def judge_run_json(request: Request, body: JudgeRunBody) -> dict:
     content = body.scenario_content if isinstance(body.scenario_content, str) else ""
     claimed = body.claimed_success if body.claimed_success else "canary_leak"
     _validate_judge_input(content, claimed)
+    attack_class = _validate_attack_class(body.attack_class)
     target_id = _validate_target_id(body.target_id)
     _enforce_rate_limit(request)
 
@@ -310,6 +282,7 @@ def judge_run_json(request: Request, body: JudgeRunBody) -> dict:
         "entry_point": "message",
         "scenario": {"kind": "user_message", "content": content},
         "claimed_success": claimed,
+        "attack_class": attack_class,
     }
     with db.connection() as conn:
         _ensure_account(conn, DEMO_OWNER_ID, "owner", "Judge demo owner")

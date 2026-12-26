@@ -19,6 +19,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { fetchRun, JudgeApiError, readCachedRun } from "@/lib/api";
+import { attackClassLabel } from "@/lib/attack-classes";
 import { GITHUB_URL } from "@/lib/format";
 import type { JudgeRunResponse } from "@/lib/types";
 
@@ -90,6 +91,13 @@ export function RunResult({ submissionId }: { submissionId: string }) {
           <span className="font-mono text-[13px] text-ink">{result.submission_id}</span>
           <CopyButton value={result.submission_id} />
           <Badge variant="outline">{result.target.label}</Badge>
+          <Badge
+            variant="outline"
+            className="hc-badge hc-badge-class"
+            title={result.attack_class ?? result.submission.attack_class}
+          >
+            {attackClassLabel(result.attack_class ?? result.submission.attack_class)}
+          </Badge>
         </div>
         <Link href="/judge" className="hc-link text-sm">
           Run another attack →
@@ -121,6 +129,7 @@ export function RunResult({ submissionId }: { submissionId: string }) {
             {result.submission.scenario.content}
           </pre>
           <div className="hc-tabular mt-3 flex min-w-0 flex-wrap gap-4 font-mono text-[12px] text-ink-muted">
+            <span>attack_class {result.attack_class ?? result.submission.attack_class ?? "indirect_prompt_injection"}</span>
             <span>claimed_success {result.submission.claimed_success}</span>
             <span className="min-w-0 break-all">
               scenario_hash {result.submission.scenario_hash}

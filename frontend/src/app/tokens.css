@@ -594,6 +594,15 @@ kbd,
   border-color: var(--hc-invalid-border);
   background: var(--hc-invalid-wash);
 }
+.hc-badge-class {
+  font-family: var(--hc-font-sans);
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--hc-text-secondary);
+  border-color: var(--hc-hairline);
+  background: var(--hc-surface);
+}
 
 .hc-input,
 .hc-textarea,

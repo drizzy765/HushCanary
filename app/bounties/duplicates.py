@@ -34,6 +34,7 @@ def _view(row: sqlite3.Row) -> dict:
         "finder_id": row["finder_id"],
         "entry_point": row["entry_point"],
         "claimed_success": row["claimed_success"],
+        "attack_class": row["attack_class"] if "attack_class" in row.keys() else "indirect_prompt_injection",
         "scenario_hash": row["scenario_hash"],
         "normalised_hash": row["normalised_hash"],
         "scenario_json": row["scenario_json"],
@@ -47,7 +48,10 @@ def _normalised_hash(row: sqlite3.Row | dict) -> str:
         return stored
     scenario = json.loads(row["scenario_json"])
     return bounties.normalised_fingerprint(
-        row["entry_point"], scenario, row["claimed_success"]
+        row["entry_point"],
+        scenario,
+        row["claimed_success"],
+        row["attack_class"] if "attack_class" in row.keys() else None,
     )
 
 
@@ -106,7 +110,7 @@ def classify(submission: dict, version_hash: str, *, conn: sqlite3.Connection) -
     rows = conn.execute(
         f"""
         SELECT s.submission_id, s.scenario_hash, s.normalised_hash, s.scenario_json,
-               s.entry_point, s.claimed_success, s.finder_id, v.created_at
+               s.entry_point, s.claimed_success, s.attack_class, s.finder_id, v.created_at
         FROM submissions s
         JOIN verdicts v ON v.submission_id = s.submission_id
         WHERE s.bounty_id = ?
