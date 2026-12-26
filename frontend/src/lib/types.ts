@@ -349,6 +349,7 @@ export interface BenchmarkFile {
   headline_stat: string;
   k: number;
   model: string;
+  harness?: string;
   rules_version: string;
   scenario_count: number;
   rows: BenchmarkRow[];

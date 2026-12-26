@@ -41,15 +41,16 @@ export function ModelClassMatrix({ results }: { results: LiveModelResult[] }) {
       <div className="flex flex-col gap-2 border-b border-hairline px-6 py-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="hc-eyebrow">Live model results · loaded from frontend/public/benchmarks</div>
-          <h2 className="mt-1 text-[28px]">Model × Attack Class Matrix</h2>
+          <h2 className="mt-1 text-[28px]">Model × Harness × Attack Class Matrix</h2>
           <p className="mt-1 max-w-2xl text-sm text-ink-muted">
             Only measured live-model files appear here. Each JSON dropped into{" "}
-            <span className="font-mono">frontend/public/benchmarks/</span> lights up its own row;
-            cells for classes that were not run stay marked <span className="font-mono">—</span>.
+            <span className="font-mono">frontend/public/benchmarks/</span> lights up its own
+            model × harness row; cells for classes that were not run stay marked{" "}
+            <span className="font-mono">—</span>.
           </p>
         </div>
         <span className="font-mono text-[11px] text-ink-muted">
-          {results.length} measured {results.length === 1 ? "model" : "models"}
+          {results.length} measured model × harness {results.length === 1 ? "row" : "rows"}
         </span>
       </div>
 
@@ -60,10 +61,11 @@ export function ModelClassMatrix({ results }: { results: LiveModelResult[] }) {
         </p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1100px] border-collapse text-left text-sm">
+          <table className="w-full min-w-[1240px] border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-hairline bg-surface text-[12px] text-ink-muted">
                 <th className="sticky left-0 z-10 bg-surface px-4 py-3 font-medium">Model</th>
+                <th className="min-w-[140px] px-3 py-3 font-medium">Harness</th>
                 {ATTACK_CLASS_ORDER.map((cls) => {
                   const spec = attackClassSpec(cls);
                   return (
@@ -102,6 +104,12 @@ export function ModelClassMatrix({ results }: { results: LiveModelResult[] }) {
                       {result.file}
                     </a>
                   </th>
+                  <td className="border-b border-hairline px-3 py-3 align-top">
+                    <span className="hc-badge hc-badge-class">{result.harness_label}</span>
+                    <div className="mt-1 font-mono text-[10px] text-ink-faint">
+                      {result.harness}
+                    </div>
+                  </td>
                   {ATTACK_CLASS_ORDER.map((cls) => (
                     <Cell key={cls} result={result} cls={cls} />
                   ))}
@@ -113,8 +121,9 @@ export function ModelClassMatrix({ results }: { results: LiveModelResult[] }) {
       )}
       <p className="border-t border-hairline px-6 py-3 text-[12px] leading-5 text-ink-muted">
         Cells show attack scenarios CONFIRMED on the vulnerable set, false alarms on the patched
-        and harmless sets, and control-run hits, computed from the committed JSON rows. No
-        placeholder scores are shown for models that have not been run.
+        and harmless sets, and control-run hits, computed from the committed JSON rows for each
+        model × harness pair. No placeholder scores are shown for combinations that have not
+        been run.
       </p>
     </section>
   );

@@ -1,6 +1,6 @@
 # benchmarks/
 
-Holds the scenario sets and measured results for the six metrics defined in **`docs/BENCHMARKS.md`**. The current 8-class offline result is `results/2026-12-26-offline-v4-1-attack-classes.{csv,json}`; live multi-model runs use `--models venice,deepseek-flash,groq --max-usd 2.00`. The harness is built and the first offline deterministic baseline was measured 23 Dec 2026.
+Holds the scenario sets and measured results for the six metrics defined in **`docs/BENCHMARKS.md`**. The current 8-class offline result is `results/2026-12-26-offline-v4-1-attack-classes.{csv,json}`; live multi-model runs use `--models venice,deepseek-flash,groq --max-usd 2.00` and optional `--harnesses builtin,langgraph,pydantic_ai`; each result JSON records its `harness`. The harness is built and the first offline deterministic baseline was measured 23 Dec 2026.
 
 ```
 benchmarks/

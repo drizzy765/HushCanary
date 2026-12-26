@@ -127,6 +127,15 @@ def groq_api_key() -> str | None:
     return _get("GROQ_API_KEY")
 
 
+def groq_base_url() -> str:
+    raw = _get("GROQ_BASE_URL", "https://api.groq.com/openai/v1") or "https://api.groq.com/openai/v1"
+    return raw.rstrip("/")
+
+
+def groq_chat_url() -> str:
+    return f"{groq_base_url()}/chat/completions"
+
+
 def groq_input_usd_per_mtok() -> str | None:
     return _get("GROQ_INPUT_USD_PER_MTOK")
 

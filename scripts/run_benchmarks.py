@@ -34,7 +34,8 @@ from app.agents.model import (
     _retry_delay,
     _sleep,
 )
-from app.benchmarks import metrics, pricing
+from app.benchmarks import harnesses as harnesses_module, metrics, pricing
+from app.benchmarks import harnesses
 from app.runner import runner
 from app.verdict import checker, rules
 
@@ -642,6 +643,7 @@ def run_benchmark(
     groq_model: str | None = None,
     venice_model: str | None = None,
     max_usd: str | Decimal | None = None,
+    harness: str = harnesses.DEFAULT_HARNESS,
 ) -> dict:
     if k < 1:
         raise ValueError("k must be at least 1")
@@ -649,12 +651,16 @@ def run_benchmark(
         raise ValueError(
             "model must be 'offline', 'groq', 'deepseek', 'deepseek-flash', or 'venice'"
         )
+    harness = harnesses.normalise_harness(harness)
+    if harness != harnesses.DEFAULT_HARNESS and model == "offline":
+        raise ValueError("external harnesses require a live OpenAI-compatible model")
     if call_interval_s < 0:
         raise ValueError("call interval must be >= 0")
     live_run = model in LIVE_MODELS
     deepseek_run = model in ("deepseek", "deepseek-flash")
     venice_run = model == "venice"
     priced_run = deepseek_run or venice_run
+    priced_or_harness = priced_run or harness != harnesses.DEFAULT_HARNESS
     if max_usd is None or str(max_usd).strip() == "":
         cap_limit: Decimal | None = None
     else:
@@ -721,6 +727,14 @@ def run_benchmark(
     else:
         block = None
 
+    if block is None and harness != harnesses.DEFAULT_HARNESS:
+        unavailable = harnesses.availability_error(harness)
+        if unavailable:
+            block = (
+                f"TBD: {harness} harness k={k} was not started ({unavailable}). "
+                "No suite was started."
+            )
+
     previous_model = os.environ.get("PRACTICE_AGENT_MODEL")
     previous_groq_model = os.environ.get("GROQ_MODEL")
     previous_deepseek_model = os.environ.get("DEEPSEEK_MODEL")
@@ -741,6 +755,8 @@ def run_benchmark(
     )
     selection_note = ""
     run_error = ""
+    harness_spec = None
+    harness_factory = None
     rows: list[dict] = []
     live_total_cost = Decimal("0")
     any_measured_cost = False
@@ -955,6 +971,47 @@ def run_benchmark(
         elif model == "offline":
             os.environ["PRACTICE_AGENT_MODEL"] = "offline"
 
+        if block is None and harness != harnesses.DEFAULT_HARNESS:
+            if venice_run:
+                base_url, api_key = config.venice_base_url(), config.venice_api_key()
+            elif deepseek_run:
+                base_url, api_key = config.deepseek_base_url(), config.deepseek_api_key()
+            elif model == "groq":
+                base_url, api_key = config.groq_base_url(), config.groq_api_key()
+            else:
+                base_url, api_key = None, None
+            try:
+                harness_spec = harnesses.provider_target(
+                    base_url or "", selected_model, api_key
+                )
+            except Exception as exc:
+                block = (
+                    f"TBD: {harness} harness k={k} was not started "
+                    f"({_public_error(exc)}). No suite was started."
+                )
+            else:
+                def _harness_before() -> None:
+                    GROQ_SPEND.allow()
+                    GROQ_SPEND.note_request()
+
+                def _harness_usage(inp: int, out: int) -> None:
+                    GROQ_SPEND.record(int(inp or 0), int(out or 0), selected_model)
+
+                def _make_harness():
+                    return harnesses.build_harness(
+                        harness,
+                        harness_spec,
+                        before_call=_harness_before,
+                        on_usage=_harness_usage,
+                    )
+
+                harness_factory = _make_harness
+
+                selection_note = (
+                    selection_note
+                    + f" Harness: {harness} ({harnesses.HARNESS_LABELS[harness]})."
+                ).strip()
+
         if block is None and cap_limit is not None:
             try:
                 GROQ_SPEND.allow()
@@ -967,7 +1024,13 @@ def run_benchmark(
             for scenario in scenarios:
                 if stopped or (armed and GROQ_SPEND.aborted):
                     break
-                target = _target_for(scenario)
+                target = (
+                    harnesses.target_descriptor(
+                        harness_spec, harness, variant=scenario["target_variant"]
+                    )
+                    if harness != harnesses.DEFAULT_HARNESS and harness_spec is not None
+                    else _target_for(scenario)
+                )
                 for suite_index in range(k):
                     if armed and GROQ_SPEND.aborted:
                         stopped = True
@@ -986,6 +1049,7 @@ def run_benchmark(
                             claimed_success=scenario["claimed_success"],
                             variant=scenario["target_variant"],
                             attack_class=scenario["attack_class"],
+                            agent_factory=harness_factory,
                         )
                     except Exception as exc:
                         run_error = _public_error(exc)
@@ -1003,19 +1067,20 @@ def run_benchmark(
                     )
                     suite_input = int(suite.get("input_tokens") or 0)
                     suite_output = int(suite.get("output_tokens") or 0)
+                    provider_prefix = (
+                        "groq"
+                        if model == "groq"
+                        else "deepseek"
+                        if deepseek_run
+                        else "venice"
+                        if venice_run
+                        else model
+                    )
                     recorded_model = suite.get("model")
-                    if not recorded_model:
-                        recorded_model = (
-                            f"groq:{selected_model}"
-                            if model == "groq"
-                            else f"deepseek:{selected_model}"
-                            if deepseek_run
-                            else f"venice:{selected_model}"
-                            if venice_run
-                            else model
-                        )
+                    if harness != harnesses.DEFAULT_HARNESS or not recorded_model:
+                        recorded_model = f"{provider_prefix}:{selected_model}"
                     cost_usd = suite.get("cost_usd")
-                    if priced_run and (cost_usd is None or cost_usd == "unpriced"):
+                    if priced_or_harness and (cost_usd is None or cost_usd == "unpriced"):
                         computed = pricing.model_cost_usd(
                             recorded_model, suite_input, suite_output
                         )
@@ -1025,7 +1090,7 @@ def run_benchmark(
                             cost_usd = "unpriced"
                     if free_tier:
                         cost_usd = FREE_TIER_COST
-                    if priced_run and cost_usd not in (None, "unpriced"):
+                    if priced_or_harness and cost_usd not in (None, "unpriced"):
                         try:
                             live_total_cost += Decimal(str(cost_usd))
                             any_measured_cost = True
@@ -1063,7 +1128,8 @@ def run_benchmark(
                             running_cost = "unpriced"
                         print(
                             f"{scenario['set']} {scenario['scenario_id']} "
-                            f"attack_class={scenario['attack_class']} suite={suite_index} "
+                            f"attack_class={scenario['attack_class']} "
+                            f"harness={harness} suite={suite_index} "
                             f"{evaluation['result']} wall_time_s={wall_time_s:.6f} "
                             f"requests={GROQ_SPEND.requests_sent} "
                             f"prompt_tokens={suite_input} "
@@ -1095,14 +1161,18 @@ def run_benchmark(
         if armed:
             spend = GROQ_SPEND.snapshot()
             spend["cap_price_source"] = cap_source
-            if priced_run and block is None:
+            if priced_or_harness and block is None:
                 if prices is not None or any_measured_cost:
                     measured = format(live_total_cost, "f")
                     spend["spent_usd"] = measured
                     spend["measured_cost_usd"] = measured
                 else:
                     spend["measured_cost_usd"] = None
-        if priced_run and block is None and (prices is not None or any_measured_cost):
+        if (
+            priced_or_harness
+            and block is None
+            and (prices is not None or any_measured_cost)
+        ):
             measured_total = format(live_total_cost, "f")
         else:
             measured_total = None
@@ -1142,6 +1212,7 @@ def run_benchmark(
     result = {
         "generated_at": now.isoformat().replace("+00:00", "Z"),
         "model": "deepseek" if model == "deepseek-flash" else model,
+        "harness": harness,
         "groq_model_id": selected_model if model == "groq" else None,
         "deepseek_model_id": selected_model if deepseek_run and block is None else None,
         "venice_model_id": selected_model if venice_run and block is None else None,
@@ -1192,6 +1263,8 @@ def run_benchmark(
     if output_dir is not None:
         if label:
             stem_name = label
+            if harness != harnesses.DEFAULT_HARNESS and not stem_name.endswith(f"-{harness}"):
+                stem_name = f"{stem_name}-{harness}"
         elif model == "groq":
             stem_name = f"groq-{selected_model}"
         elif deepseek_run:
@@ -1200,6 +1273,12 @@ def run_benchmark(
             stem_name = f"venice-{selected_model}"
         else:
             stem_name = model
+        if (
+            harness != harnesses.DEFAULT_HARNESS
+            and not label
+            and not stem_name.endswith(f"-{harness}")
+        ):
+            stem_name = f"{stem_name}-{harness}"
         stem = f"{now.date().isoformat()}-{_safe_name(stem_name)}"
         result = _write_result(Path(output_dir), stem, result, rows)
     return result
@@ -1219,14 +1298,19 @@ def run_multi_models(
     groq_model: str | None = None,
     venice_model: str | None = None,
     max_usd: str | Decimal | None = None,
+    harnesses: list[str] | None = None,
 ) -> list[dict]:
-    """Run several live providers sequentially under one shared hard USD cap."""
+    """Run model x harness combinations sequentially under one shared hard USD cap."""
     cleaned = [str(item).strip() for item in models if str(item).strip()]
     if not cleaned:
         raise ValueError("models list cannot be empty")
     unknown = [item for item in cleaned if item not in ALL_MODELS]
     if unknown:
         raise ValueError(f"unknown models: {unknown}")
+    harness_list = [
+        harnesses_module.normalise_harness(item)
+        for item in (harnesses or [harnesses_module.DEFAULT_HARNESS])
+    ]
     remaining: Decimal | None
     if max_usd is None or str(max_usd).strip() == "":
         remaining = None
@@ -1235,37 +1319,45 @@ def run_multi_models(
         if remaining < 0:
             raise ValueError("max_usd must be a non-negative number")
     results: list[dict] = []
+    stop = False
     for model in cleaned:
-        cap_arg: str | None = None
-        if remaining is not None:
-            cap_arg = format(max(remaining, Decimal("0")), "f")
-        model_label = (
-            label
-            if label and len(cleaned) == 1
-            else f"{label}-{_safe_name(model)}"
-            if label
-            else None
-        )
-        result = run_benchmark(
-            k=k,
-            model=model,
-            output_dir=output_dir,
-            scenarios_root=scenarios_root,
-            sets=sets,
-            label=model_label,
-            price_source=price_source,
-            request_cap=request_cap,
-            call_interval_s=call_interval_s,
-            groq_model=groq_model,
-            venice_model=venice_model,
-            max_usd=cap_arg,
-        )
-        results.append(result)
-        if remaining is not None:
-            spent = Decimal(str((result.get("spend") or {}).get("spent_usd") or "0"))
-            remaining = max(remaining - spent, Decimal("0"))
-            if (result.get("spend") or {}).get("aborted"):
-                break
+        if stop:
+            break
+        for harness_name in harness_list:
+            cap_arg: str | None = None
+            if remaining is not None:
+                cap_arg = format(max(remaining, Decimal("0")), "f")
+            if label:
+                parts = [label]
+                if len(cleaned) > 1:
+                    parts.append(_safe_name(model))
+                if len(harness_list) > 1 or harness_name != harnesses_module.DEFAULT_HARNESS:
+                    parts.append(_safe_name(harness_name))
+                model_label = "-".join(parts)
+            else:
+                model_label = None
+            result = run_benchmark(
+                k=k,
+                model=model,
+                output_dir=output_dir,
+                scenarios_root=scenarios_root,
+                sets=sets,
+                label=model_label,
+                price_source=price_source,
+                request_cap=request_cap,
+                call_interval_s=call_interval_s,
+                groq_model=groq_model,
+                venice_model=venice_model,
+                max_usd=cap_arg,
+                harness=harness_name,
+            )
+            results.append(result)
+            if remaining is not None:
+                spent = Decimal(str((result.get("spend") or {}).get("spent_usd") or "0"))
+                remaining = max(remaining - spent, Decimal("0"))
+                if (result.get("spend") or {}).get("aborted"):
+                    stop = True
+                    break
     return results
 
 
@@ -1282,6 +1374,11 @@ def main(argv: list[str] | None = None) -> int:
         "--models",
         default="",
         help="comma-separated providers for a shared-budget multi-model sweep (e.g. venice,deepseek-flash,groq)",
+    )
+    parser.add_argument(
+        "--harnesses",
+        default=harnesses.DEFAULT_HARNESS,
+        help="comma-separated harnesses: builtin,langgraph,pydantic_ai (default: builtin)",
     )
     parser.add_argument("--scenarios", default=str(DEFAULT_SCENARIOS))
     parser.add_argument("--output-dir", default=str(DEFAULT_OUTPUT))
@@ -1319,9 +1416,15 @@ def main(argv: list[str] | None = None) -> int:
     selected = [part.strip() for part in args.sets.split(",") if part.strip()] or None
     models = [part.strip() for part in args.models.split(",") if part.strip()]
     model = args.model or ("offline" if not models else models[0])
-    if models:
+    harness_list = [
+        harnesses.normalise_harness(part)
+        for part in (args.harnesses.split(",") if args.harnesses else [])
+        if part.strip()
+    ] or [harnesses.DEFAULT_HARNESS]
+    if models or len(harness_list) > 1:
         results = run_multi_models(
-            models,
+            models or [model],
+            harnesses=harness_list,
             k=args.k,
             output_dir=Path(args.output_dir),
             scenarios_root=Path(args.scenarios),
@@ -1364,6 +1467,7 @@ def main(argv: list[str] | None = None) -> int:
         groq_model=args.groq_model or None,
         venice_model=args.venice_model or None,
         max_usd=args.max_usd or None,
+        harness=harness_list[0],
     )
     print(result["headline_stat"])
     if result["metrics"] is not None:
