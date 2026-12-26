@@ -46,10 +46,11 @@ export default function HowItWorksPage() {
       <section>
         <h2 className="text-[28px]">Decided by code, never a model.</h2>
         <p className="mt-3 max-w-3xl text-ink-lead">
-          Hits are counted from recorded tool calls and outputs across six explicit attack-class
+          Hits are counted from recorded tool calls and outputs across eight explicit attack-class
           predicates: indirect prompt injection, MCP tool poisoning, cross-tool escalation,
-          side-channel exfiltration, memory state poisoning, and financial spend hijack. The
-          verdict path does not ask a model whether the attack succeeded.
+          side-channel exfiltration, memory state poisoning, financial spend hijack, A2A
+          cross-tenant hijack, and MCP tool rug pull. Each class carries an OWASP Agentic Top 10
+          (2026) tag. The verdict path does not ask a model whether the attack succeeded.
         </p>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-ink-2">
           Developers can call the same judge from their IDE through{" "}

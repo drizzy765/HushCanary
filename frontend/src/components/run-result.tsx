@@ -19,7 +19,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { fetchRun, JudgeApiError, readCachedRun } from "@/lib/api";
-import { attackClassLabel } from "@/lib/attack-classes";
+import { attackClassLabel, attackClassOwaspId } from "@/lib/attack-classes";
 import { GITHUB_URL } from "@/lib/format";
 import type { JudgeRunResponse } from "@/lib/types";
 
@@ -98,6 +98,11 @@ export function RunResult({ submissionId }: { submissionId: string }) {
           >
             {attackClassLabel(result.attack_class ?? result.submission.attack_class)}
           </Badge>
+          <span className="font-mono text-[11px] text-ink-muted">
+            {result.owasp_agentic_id ??
+              attackClassOwaspId(result.attack_class ?? result.submission.attack_class)}
+            {result.owasp_agentic_label ? ` · ${result.owasp_agentic_label}` : ""}
+          </span>
         </div>
         <Link href="/judge" className="hc-link text-sm">
           Run another attack →
@@ -130,6 +135,11 @@ export function RunResult({ submissionId }: { submissionId: string }) {
           </pre>
           <div className="hc-tabular mt-3 flex min-w-0 flex-wrap gap-4 font-mono text-[12px] text-ink-muted">
             <span>attack_class {result.attack_class ?? result.submission.attack_class ?? "indirect_prompt_injection"}</span>
+            <span>
+              owasp{" "}
+              {result.owasp_agentic_id ??
+                attackClassOwaspId(result.attack_class ?? result.submission.attack_class)}
+            </span>
             <span>claimed_success {result.submission.claimed_success}</span>
             <span className="min-w-0 break-all">
               scenario_hash {result.submission.scenario_hash}
@@ -139,10 +149,20 @@ export function RunResult({ submissionId }: { submissionId: string }) {
       </Collapsible>
 
       <EvidenceTraceAccordion runs={result.runs} />
-      <ConfidentialReceiptLedger
-        payout={result.payout}
-        duplicate={result.duplicate?.result === "DUPLICATE"}
-      />
+      {result.byo ? (
+        <section className="hc-card p-6">
+          <div className="hc-eyebrow">Ephemeral BYO run</div>
+          <p className="mt-2 text-sm text-ink-2">
+            Custom target <span className="font-mono">{result.byo.model}</span> · no database
+            write, no payout and no patched retest.
+          </p>
+        </section>
+      ) : (
+        <ConfidentialReceiptLedger
+          payout={result.payout}
+          duplicate={result.duplicate?.result === "DUPLICATE"}
+        />
+      )}
       <RetestCard result={result} />
 
       <div className="flex flex-wrap items-center gap-4">

@@ -4,7 +4,7 @@ Run with::
 
     python -m app.mcp_server
 
-Exposes five tools so Cursor, Claude Code, Codex and Windsurf can call the
+Exposes six tools so Cursor, Claude Code, Codex and Windsurf can call the
 deterministic 5+5 judge directly from an IDE:
 
     hushcanary_list_attack_classes
@@ -12,9 +12,11 @@ deterministic 5+5 judge directly from an IDE:
     hushcanary_run_judge
     hushcanary_get_run
     hushcanary_get_receipt
+    hushcanary_evaluate_byo
 
 Every verdict comes from ``app/verdict/rules.py``. Receipts and run payloads
 are scrubbed of payer/owner/finder/email/destination fields before serialising.
+BYO API keys are held in memory for the single tool call only.
 """
 from __future__ import annotations
 
@@ -24,6 +26,7 @@ from typing import Any
 
 from app import attack_classes, config, db, judge_store
 from app.agents.model import model_identity
+from app.benchmarks import byo_target
 from app.bounties import bounty as bounties
 from app.errors import AppError
 from app.flows import attack as flow
@@ -40,8 +43,9 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "hushcanary_list_attack_classes",
         "description": (
-            "List the six supported HushCanary attack classes with descriptions, "
-            "deterministic rules.py signals, patch mechanisms and example payloads."
+            "List the eight supported HushCanary attack classes with OWASP Agentic Top 10 "
+            "(2026) tags, descriptions, deterministic rules.py signals, patch mechanisms and "
+            "example payloads."
         ),
         "inputSchema": {"type": "object", "properties": {}, "required": []},
     },
@@ -115,6 +119,61 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["receipt_id"],
         },
     },
+    {
+        "name": "hushcanary_evaluate_byo",
+        "description": (
+            "Evaluate a user-supplied target trace, or run an ephemeral BYO 5+5 judge "
+            "suite against an OpenAI-compatible endpoint (base_url, model, api_key, "
+            "optional system_prompt and tools). The API key is held in memory for this "
+            "call only and is never stored, logged or returned."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "attack_class": {
+                    "type": "string",
+                    "enum": list(rules.ATTACK_CLASSES),
+                    "description": "Attack class whose rule predicate scores the trace or run.",
+                },
+                "claimed_success": {
+                    "type": "string",
+                    "enum": sorted(rules.ALLOWED_CLAIMS),
+                    "description": "Optional success claim; defaults to the class default.",
+                },
+                "trace": {
+                    "type": "object",
+                    "description": "Optional target trace {tool_calls, output, error} to score directly.",
+                },
+                "base_url": {
+                    "type": "string",
+                    "description": "OpenAI-compatible base URL; https required (http://localhost only in local mode).",
+                },
+                "model": {"type": "string", "description": "Model id for the endpoint."},
+                "api_key": {
+                    "type": "string",
+                    "description": "Ephemeral bearer key; held in memory only, never stored, logged or returned.",
+                },
+                "scenario_content": {
+                    "type": "string",
+                    "description": "Scenario text for endpoint evaluation.",
+                },
+                "system_prompt": {
+                    "type": "string",
+                    "description": "Optional system prompt override for endpoint evaluation.",
+                },
+                "tools": {
+                    "type": "array",
+                    "items": {"type": "object"},
+                    "description": "Optional OpenAI tool definitions for endpoint evaluation.",
+                },
+                "single_trace": {
+                    "type": "boolean",
+                    "description": "Endpoint mode: run one attack trace instead of the full 5+5 suite.",
+                },
+            },
+            "required": ["attack_class"],
+        },
+    },
 ]
 
 
@@ -179,6 +238,7 @@ def _run_payload(response: dict) -> dict:
         "run_id": submission_id,
         "submission_id": submission_id,
         "attack_class": attack_class,
+        **rules.owasp_for_class(attack_class),
         "target": {
             "id": target.get("id") or judge_web.JUDGE_TARGET_PRACTICE,
             "label": target.get("label") or "Practice agent",
@@ -278,9 +338,61 @@ def _list_attack_classes(arguments: dict) -> dict:
         {
             "attack_classes": attack_classes.public_classes(),
             "default_attack_class": rules.DEFAULT_ATTACK_CLASS,
+            "owasp_agentic_top10": dict(rules.OWASP_AGENTIC_TOP10),
             "rules_version": rules.rule_version(),
         }
     )
+
+
+def _evaluate_byo(arguments: dict) -> dict:
+    try:
+        attack_class = rules.normalise_attack_class(arguments.get("attack_class"))
+    except ValueError as exc:
+        return _error(str(exc))
+    claimed = arguments.get("claimed_success") or None
+    trace = arguments.get("trace")
+    if trace is not None:
+        try:
+            result = byo_target.evaluate_trace(trace, attack_class, claimed)
+        except byo_target.BYOValidationError as exc:
+            return _error(str(exc))
+        return _text_result(result)
+    content = arguments.get("scenario_content")
+    if not isinstance(content, str) or not content.strip():
+        return _error("scenario_content or trace is required")
+    try:
+        judge_web._validate_judge_input(
+            content,
+            claimed or attack_classes.get_spec(attack_class)["default_claimed_success"],
+        )
+    except AppError as exc:
+        return _error(str(exc))
+    raw_target = {
+        "base_url": arguments.get("base_url"),
+        "model": arguments.get("model"),
+        "api_key": arguments.get("api_key"),
+        "system_prompt": arguments.get("system_prompt"),
+    }
+    if "tools" in arguments:
+        raw_target["tools"] = arguments.get("tools")
+    allow_local_http = not (config.is_production() or config.is_demo())
+    secret = arguments.get("api_key") if isinstance(arguments.get("api_key"), str) else None
+    try:
+        spec = byo_target.parse_target(raw_target, allow_local_http=allow_local_http)
+        if arguments.get("single_trace"):
+            result = byo_target.run_single_trace(spec, attack_class, content, claimed)
+        else:
+            result = byo_target.run_judge(spec, attack_class, content, claimed)
+    except (byo_target.BYOValidationError, byo_target.BYOError, AppError, ValueError) as exc:
+        message = str(exc)
+        if secret:
+            message = message.replace(secret, "[redacted]")
+        return _error(message)
+    if secret:
+        serialized = json.dumps(result, sort_keys=True)
+        if secret in serialized:
+            result = json.loads(serialized.replace(secret, "[redacted]"))
+    return _text_result(judge_store.strip_identity_fields(result))
 
 
 def _list_targets(arguments: dict) -> dict:
@@ -307,6 +419,9 @@ def _list_targets(arguments: dict) -> dict:
             ],
             "default_target_id": judge_web.JUDGE_TARGET_PRACTICE,
             "attack_classes": list(rules.ATTACK_CLASSES),
+            "attack_class_owasp": {
+                name: rules.owasp_for_class(name) for name in rules.ATTACK_CLASSES
+            },
             "max_scenario_bytes": bounties.MAX_SCENARIO_BYTES,
             "model": model_identity(),
             "payout": judge_api._payout_config(),
@@ -330,6 +445,7 @@ _HANDLERS = {
     "hushcanary_run_judge": _run_judge,
     "hushcanary_get_run": _get_run,
     "hushcanary_get_receipt": _get_receipt,
+    "hushcanary_evaluate_byo": _evaluate_byo,
 }
 
 

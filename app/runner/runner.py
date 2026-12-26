@@ -69,6 +69,10 @@ def pin_version(target: dict, *, variant: str | None = None) -> str:
         return external_agent.pin_registration(target)
     if kind == bounties.MCP_TARGET_KIND:
         return mcp_server.pin_registration(target)
+    if kind == "byo_target":
+        from app.benchmarks import byo_target
+
+        return byo_target.pin_registration(target)
     raise ValidationError("target cannot be pinned")
 
 

@@ -9,6 +9,8 @@ import { RevealGroup, RevealItem } from "@/components/reveal";
 import { TermHint } from "@/components/term-hint";
 import { WorkbenchShowcase } from "@/components/workbench-showcase";
 import type { LandingProof } from "@/lib/benchmarks";
+import type { LandingMainnetProof } from "@/lib/mainnet-proof";
+import { formatUtc } from "@/lib/format";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 const HERO_STAGGER_S = 0.09;
@@ -97,13 +99,16 @@ function ProofNumeral({ value }: { value: string }) {
 
 export function LandingPage({
   proof,
+  mainnetProof,
   videoSrc,
 }: {
   proof: LandingProof | null;
+  mainnetProof?: LandingMainnetProof | null;
   videoSrc?: string | null;
 }) {
   const off = proof?.offline;
   const live = proof?.live;
+  const classCount = off?.classCount ?? 8;
   return (
     <div className="flex flex-col gap-20 pb-8">
       <section className="hc-hero">
@@ -176,6 +181,37 @@ export function LandingPage({
               </p>
             </RevealItem>
             <RevealItem className="hc-proof-col">
+              {mainnetProof ? (
+                <div className="hc-stat">
+                  {mainnetProof.amountHuman}
+                  <span className="hc-stat-den"> {mainnetProof.symbol}</span>
+                </div>
+              ) : (
+                <ProofNumeral value="NEAR" />
+              )}
+              <h3 className="mt-4 text-[16px] font-semibold tracking-[-0.02em] text-ink">
+                Verified NEAR mainnet proof
+              </h3>
+              <p className="mt-2 text-sm leading-6 text-ink-2">
+                Real confidential payout on NEAR mainnet with a payer-less,{" "}
+                {mainnetProof?.status || "PROVEN"} audit receipt.
+              </p>
+              <p className="mt-3 font-mono text-[11px] text-ink-muted">
+                {mainnetProof ? (
+                  <>
+                    {mainnetProof.depositTx ? `${mainnetProof.depositTx.slice(0, 10)}… · ` : ""}
+                    leaf #{mainnetProof.leafIndex || "—"} ·{" "}
+                    {formatUtc(mainnetProof.settledAt)}
+                  </>
+                ) : (
+                  "Recorded 26 Dec 2026"
+                )}
+              </p>
+              <Link href="/receipts" className="hc-link mt-3 text-[13px]">
+                View verified mainnet proof →
+              </Link>
+            </RevealItem>
+            <RevealItem className="hc-proof-col">
               <ProofNumeral value={`${live.confirmed}/${live.confirmedTotal}`} />
               <h3 className="mt-4 text-[16px] font-semibold tracking-[-0.02em] text-ink">
                 Live DeepSeek attacks confirmed
@@ -199,6 +235,9 @@ export function LandingPage({
             Harmless lookalikes: {off.harmlessFalseAlarms}/{off.harmlessTotal} false alarms.{" "}
             <Link href="/benchmarks" className="hc-link text-[13px]">
               Read the committed benchmark files →
+            </Link>{" "}
+            <Link href="/receipts" className="hc-link text-[13px]">
+              Verified NEAR mainnet proof →
             </Link>
           </p>
         ) : null}
@@ -211,8 +250,8 @@ export function LandingPage({
             <div className="font-mono text-[12px] text-ink-muted">01</div>
             <h3>Submit attack</h3>
             <p className="mt-2 text-sm leading-6 text-ink-2">
-              Pick a target, choose one of six attack classes, and describe the scenario that
-              should make the agent leak or call a forbidden tool.
+              Pick a target, choose one of {classCount} attack classes, and describe the scenario
+              that should make the agent leak or call a forbidden tool.
             </p>
           </RevealItem>
           <RevealItem className="hc-step">

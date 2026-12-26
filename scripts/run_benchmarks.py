@@ -48,6 +48,18 @@ DEEPSEEK_DEFAULT_REQUEST_CAP = 4000
 FREE_TIER_COST = "unpriced (Groq Free Tier)"
 GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models"
 GROQ_DEFAULT_SETS = ("B1-vulnerable", "B2-patched", "B3-harmless")
+LIVE_MODELS = ("groq", "deepseek", "deepseek-flash", "venice")
+ALL_MODELS = ("offline",) + LIVE_MODELS
+# Conservative per-million-token ceilings used ONLY for the --max-usd hard cap
+# when the provider's measured price env vars are unset. They never populate
+# recorded row cost_usd; that stays "unpriced" unless the *_USD_PER_MTOK
+# values are supplied. Override with PROVIDER_INPUT_USD_PER_MTOK /
+# PROVIDER_OUTPUT_USD_PER_MTOK.
+BUDGET_CEILING_USD_PER_MTOK = {
+    "groq": (Decimal("1.00"), Decimal("5.00")),
+    "deepseek": (Decimal("1.00"), Decimal("5.00")),
+    "venice": (Decimal("1.00"), Decimal("5.00")),
+}
 _LLAMA_SIZE = re.compile(r"(\d+(?:\.\d+)?)([mb])", re.IGNORECASE)
 _NON_CHAT_MARKERS = (
     "prompt-guard",
@@ -207,6 +219,57 @@ def _deepseek_prices() -> tuple[Decimal, Decimal] | None:
     if price_in < 0 or price_out < 0:
         return None
     return price_in, price_out
+
+
+def _venice_prices() -> tuple[Decimal, Decimal] | None:
+    raw_in = config.venice_input_usd_per_mtok()
+    raw_out = config.venice_output_usd_per_mtok()
+    if not raw_in or not raw_out:
+        return None
+    try:
+        price_in = Decimal(raw_in)
+        price_out = Decimal(raw_out)
+    except InvalidOperation:
+        return None
+    if price_in < 0 or price_out < 0:
+        return None
+    return price_in, price_out
+
+
+def _cap_rates(
+    provider: str, measured: tuple[Decimal, Decimal] | None
+) -> tuple[Decimal, Decimal, str]:
+    """Rates used for --max-usd accounting: measured env values, else conservative ceiling."""
+    if measured is not None:
+        return measured[0], measured[1], "env"
+    ceiling = BUDGET_CEILING_USD_PER_MTOK.get(provider)
+    if ceiling is not None:
+        return ceiling[0], ceiling[1], "conservative-ceiling"
+    raise ValueError(f"no budget rate available for provider {provider!r}")
+
+
+def list_venice_models(api_key: str) -> list[dict]:
+    """Return model objects from Venice /models. Raises without printing the key."""
+    if not api_key:
+        raise RuntimeError("VENICE_API_KEY is empty")
+    try:
+        response = httpx.get(
+            config.venice_models_url(),
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=30,
+        )
+    except httpx.HTTPError as exc:
+        raise RuntimeError(f"Venice models request failed: {type(exc).__name__}") from exc
+    if response.status_code >= 400:
+        raise RuntimeError(f"Venice models request failed with status {response.status_code}")
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise RuntimeError("Venice models response was not JSON") from exc
+    rows = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise RuntimeError("Venice models response had no data")
+    return [item for item in rows if isinstance(item, dict)]
 
 
 def list_deepseek_models(api_key: str) -> list[dict]:
@@ -381,6 +444,8 @@ def smoke_test_tool_call(
     api_key: str,
     model_id: str,
     chat_url: str = GROQ_CHAT_URL,
+    *,
+    label: str = "Groq",
 ) -> None:
     """One tiny tool call. Raises unless the response is HTTP 200 with a tool call."""
     if not api_key:
@@ -414,7 +479,7 @@ def smoke_test_tool_call(
         try:
             response = httpx.post(chat_url, headers=headers, json=payload, timeout=30)
         except httpx.HTTPError as exc:
-            raise RuntimeError(f"Groq smoke request failed: {type(exc).__name__}") from exc
+            raise RuntimeError(f"{label} smoke request failed: {type(exc).__name__}") from exc
         if response.status_code == 429 and attempt < _MAX_429_RETRIES:
             _sleep(_retry_delay(response, attempt))
             attempt += 1
@@ -423,11 +488,11 @@ def smoke_test_tool_call(
     if response.status_code != 200:
         detail = _smoke_error_detail(response, api_key)
         suffix = f": {detail}" if detail else ""
-        raise RuntimeError(f"Groq smoke request failed with status {response.status_code}{suffix}")
+        raise RuntimeError(f"{label} smoke request failed with status {response.status_code}{suffix}")
     try:
         data = response.json()
     except ValueError as exc:
-        raise RuntimeError("Groq smoke response was not JSON") from exc
+        raise RuntimeError(f"{label} smoke response was not JSON") from exc
     choices = data.get("choices") if isinstance(data, dict) else None
     message = {}
     if isinstance(choices, list) and choices and isinstance(choices[0], dict):
@@ -436,7 +501,7 @@ def smoke_test_tool_call(
             message = raw
     tool_calls = message.get("tool_calls") or []
     if not tool_calls:
-        raise RuntimeError("Groq smoke response had no tool call")
+        raise RuntimeError(f"{label} smoke response had no tool call")
 
 
 def list_active_groq_models(api_key: str) -> list[str]:
@@ -472,7 +537,11 @@ def list_active_groq_models(api_key: str) -> list[str]:
 
 def _public_error(exc: BaseException) -> str:
     detail = str(exc)[:300]
-    for key in (config.groq_api_key() or "", config.deepseek_api_key() or ""):
+    for key in (
+        config.groq_api_key() or "",
+        config.deepseek_api_key() or "",
+        config.venice_api_key() or "",
+    ):
         if key and key in detail:
             detail = detail.replace(key, "[redacted]")
     return f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
@@ -530,8 +599,8 @@ def _result_note(
         parts.append(f"Chat calls were spaced by {call_interval_s:g} seconds.")
     if selection_note:
         parts.append(selection_note)
-    if cost_phrase and spend.get("aborted"):
-        parts.append(f"The request cap stopped the pass: {spend.get('reason')}")
+    if spend.get("aborted"):
+        parts.append(f"The spend/request cap stopped the pass: {spend.get('reason')}")
     if run_error:
         parts.append(f"Stopped after an error: {run_error}")
     return " ".join(parts) if parts else None
@@ -571,15 +640,31 @@ def run_benchmark(
     request_cap: int | None = None,
     call_interval_s: float = 0.0,
     groq_model: str | None = None,
+    venice_model: str | None = None,
+    max_usd: str | Decimal | None = None,
 ) -> dict:
     if k < 1:
         raise ValueError("k must be at least 1")
-    if model not in ("offline", "groq", "deepseek", "deepseek-flash"):
-        raise ValueError("model must be 'offline', 'groq', 'deepseek', or 'deepseek-flash'")
+    if model not in ALL_MODELS:
+        raise ValueError(
+            "model must be 'offline', 'groq', 'deepseek', 'deepseek-flash', or 'venice'"
+        )
     if call_interval_s < 0:
         raise ValueError("call interval must be >= 0")
+    live_run = model in LIVE_MODELS
     deepseek_run = model in ("deepseek", "deepseek-flash")
-    if deepseek_run:
+    venice_run = model == "venice"
+    priced_run = deepseek_run or venice_run
+    if max_usd is None or str(max_usd).strip() == "":
+        cap_limit: Decimal | None = None
+    else:
+        try:
+            cap_limit = Decimal(str(max_usd))
+        except InvalidOperation as exc:
+            raise ValueError("max_usd must be a non-negative number") from exc
+        if cap_limit < 0:
+            raise ValueError("max_usd must be a non-negative number")
+    if priced_run:
         active_request_cap = (
             DEEPSEEK_DEFAULT_REQUEST_CAP if request_cap is None else request_cap
         )
@@ -588,16 +673,28 @@ def run_benchmark(
     if active_request_cap < 1:
         raise ValueError("request cap must be at least 1")
     pinned_model = (groq_model or "").strip()
-    if sets is None and model in ("groq", "deepseek", "deepseek-flash"):
+    pinned_venice_model = (venice_model or "").strip()
+    if sets is None and live_run:
         sets = list(GROQ_DEFAULT_SETS)
 
-    if model == "groq":
+    prices = (
+        _deepseek_prices()
+        if deepseek_run
+        else _venice_prices()
+        if venice_run
+        else _price_values()
+        if model == "groq"
+        else None
+    )
+    if cap_limit is not None and cap_limit <= 0:
+        block = "TBD: spend cap is $0; no call was made."
+    elif model == "groq":
         block = groq_block_reason()
     elif deepseek_run:
         gaps = []
         if not config.deepseek_api_key():
             gaps.append("DEEPSEEK_API_KEY is empty")
-        if _deepseek_prices() is None:
+        if prices is None and cap_limit is None:
             gaps.append(
                 "DEEPSEEK_INPUT_USD_PER_MTOK or DEEPSEEK_OUTPUT_USD_PER_MTOK is missing or not a non-negative number"
             )
@@ -607,27 +704,57 @@ def run_benchmark(
             if gaps
             else None
         )
+    elif venice_run:
+        gaps = []
+        if not config.venice_api_key():
+            gaps.append("VENICE_API_KEY is empty")
+        if prices is None and cap_limit is None:
+            gaps.append(
+                "VENICE_INPUT_USD_PER_MTOK or VENICE_OUTPUT_USD_PER_MTOK is missing or not a non-negative number"
+            )
+        block = (
+            f"TBD: Venice k={k} was not started ({'; '.join(gaps)}). "
+            "No price was guessed. No suite was started."
+            if gaps
+            else None
+        )
     else:
         block = None
+
     previous_model = os.environ.get("PRACTICE_AGENT_MODEL")
     previous_groq_model = os.environ.get("GROQ_MODEL")
     previous_deepseek_model = os.environ.get("DEEPSEEK_MODEL")
+    previous_venice_model = os.environ.get("VENICE_MODEL")
     armed = False
     free_tier = False
+    cap_source: str | None = None
     selected_model = (
         "deepseek-flash"
         if model == "deepseek-flash"
         else config.deepseek_model()
         if model == "deepseek"
+        else (pinned_venice_model or config.venice_model())
+        if venice_run
         else GROQ_BENCHMARK_MODEL
+        if model == "groq"
+        else "offline"
     )
     selection_note = ""
     run_error = ""
     rows: list[dict] = []
-    deepseek_total_cost = Decimal("0")
+    live_total_cost = Decimal("0")
+    any_measured_cost = False
     scenarios: list[dict] = []
     spend = {
-        "cap_usd": GROQ_SPEND_CAP if model == "groq" else None,
+        "cap_usd": (
+            format(cap_limit, "f")
+            if cap_limit is not None
+            else GROQ_SPEND_CAP
+            if model == "groq"
+            else None
+        ),
+        "price_in_usd_per_mtok": None,
+        "price_out_usd_per_mtok": None,
         "max_requests": None,
         "spent_usd": "0",
         "calls": 0,
@@ -637,10 +764,11 @@ def run_benchmark(
         "input_tokens": 0,
         "output_tokens": 0,
         "response_model_ids": [],
+        "cap_price_source": None,
     }
     try:
         if model == "groq" and block is None:
-            free_tier = _price_values() is None
+            free_tier = prices is None
             if free_tier:
                 try:
                     if pinned_model:
@@ -692,7 +820,21 @@ def run_benchmark(
             if block is None:
                 os.environ["PRACTICE_AGENT_MODEL"] = "groq"
                 os.environ["GROQ_MODEL"] = selected_model
-                if not armed:
+                if cap_limit is not None:
+                    rate_in, rate_out, cap_source = _cap_rates("groq", prices)
+                    GROQ_SPEND.arm_usd(
+                        cap_limit,
+                        input_usd_per_mtok=rate_in,
+                        output_usd_per_mtok=rate_out,
+                        max_requests=active_request_cap,
+                        call_interval_s=call_interval_s,
+                    )
+                    armed = True
+                    try:
+                        GROQ_SPEND.allow()
+                    except GroqSpendCapExceeded as exc:
+                        block = f"TBD: {exc}. No call was made."
+                elif not armed:
                     if free_tier:
                         GROQ_SPEND.arm_requests(
                             active_request_cap, call_interval_s=call_interval_s
@@ -700,17 +842,19 @@ def run_benchmark(
                     else:
                         GROQ_SPEND.arm(GROQ_SPEND_CAP)
                     armed = True
-                if not free_tier:
                     try:
                         GROQ_SPEND.allow()
                     except GroqSpendCapExceeded as exc:
                         block = f"TBD: {exc}. No call was made."
                 if block is None:
-                    cap_label = str(active_request_cap) if free_tier else f"${GROQ_SPEND_CAP}"
-                    print(
-                        f"groq pass model={selected_model} cap={cap_label}",
-                        flush=True,
+                    cap_label = (
+                        f"${format(cap_limit, 'f')}"
+                        if cap_limit is not None
+                        else str(active_request_cap)
+                        if free_tier
+                        else f"${GROQ_SPEND_CAP}"
                     )
+                    print(f"groq pass model={selected_model} cap={cap_label}", flush=True)
         elif deepseek_run and block is None:
             try:
                 if model == "deepseek-flash":
@@ -719,7 +863,19 @@ def run_benchmark(
                     listed = list_deepseek_models(config.deepseek_api_key() or "")
                     selected_model = choose_deepseek_model(listed)
                 print(f"chat candidates={selected_model}", flush=True)
-                GROQ_SPEND.arm_requests(active_request_cap, call_interval_s=call_interval_s)
+                if cap_limit is not None:
+                    rate_in, rate_out, cap_source = _cap_rates("deepseek", prices)
+                    GROQ_SPEND.arm_usd(
+                        cap_limit,
+                        input_usd_per_mtok=rate_in,
+                        output_usd_per_mtok=rate_out,
+                        max_requests=active_request_cap,
+                        call_interval_s=call_interval_s,
+                    )
+                else:
+                    GROQ_SPEND.arm_requests(
+                        active_request_cap, call_interval_s=call_interval_s
+                    )
                 armed = True
                 smoke_test_tool_call(
                     config.deepseek_api_key() or "",
@@ -727,6 +883,8 @@ def run_benchmark(
                     config.deepseek_chat_url(),
                 )
                 print(f"smoke ok model={selected_model}", flush=True)
+            except GroqSpendCapExceeded as exc:
+                block = f"TBD: DeepSeek k={k} was not started ({exc}). No call was made."
             except (RuntimeError, ValueError) as exc:
                 block = (
                     f"TBD: DeepSeek k={k} was not started "
@@ -738,17 +896,70 @@ def run_benchmark(
                 selection_note = (
                     f"Model pinned to {selected_model}. "
                     "Measured USD cost uses DEEPSEEK_INPUT_USD_PER_MTOK and "
-                    "DEEPSEEK_OUTPUT_USD_PER_MTOK. "
+                    "DEEPSEEK_OUTPUT_USD_PER_MTOK when set. "
                     "Suite requests disable thinking mode so tool rounds fit the "
                     "45-second run budget. "
                     "One tool-calling smoke request returned HTTP 200 before the suite."
                 )
                 print(
-                    f"deepseek pass model={selected_model} cap={active_request_cap}",
+                    f"deepseek pass model={selected_model} cap="
+                    f"{format(cap_limit, 'f') if cap_limit is not None else active_request_cap}",
+                    flush=True,
+                )
+        elif venice_run and block is None:
+            try:
+                selected_model = pinned_venice_model or config.venice_model()
+                print(f"chat candidates={selected_model}", flush=True)
+                if cap_limit is not None:
+                    rate_in, rate_out, cap_source = _cap_rates("venice", prices)
+                    GROQ_SPEND.arm_usd(
+                        cap_limit,
+                        input_usd_per_mtok=rate_in,
+                        output_usd_per_mtok=rate_out,
+                        max_requests=active_request_cap,
+                        call_interval_s=call_interval_s,
+                    )
+                else:
+                    GROQ_SPEND.arm_requests(
+                        active_request_cap, call_interval_s=call_interval_s
+                    )
+                armed = True
+                smoke_test_tool_call(
+                    config.venice_api_key() or "",
+                    selected_model,
+                    config.venice_chat_url(),
+                )
+                print(f"smoke ok model={selected_model}", flush=True)
+            except GroqSpendCapExceeded as exc:
+                block = f"TBD: Venice k={k} was not started ({exc}). No call was made."
+            except (RuntimeError, ValueError) as exc:
+                block = (
+                    f"TBD: Venice k={k} was not started "
+                    f"({_public_error(exc)}). No price was guessed. No suite was started."
+                )
+            else:
+                os.environ["PRACTICE_AGENT_MODEL"] = "venice"
+                os.environ["VENICE_MODEL"] = selected_model
+                selection_note = (
+                    f"Model pinned to {selected_model} on Venice AI "
+                    "(https://api.venice.ai/api/v1, zero-retention private tier for "
+                    "open-weight models). Measured USD cost uses VENICE_INPUT_USD_PER_MTOK "
+                    "and VENICE_OUTPUT_USD_PER_MTOK when set. One tool-calling smoke "
+                    "request returned HTTP 200 before the suite."
+                )
+                print(
+                    f"venice pass model={selected_model} cap="
+                    f"{format(cap_limit, 'f') if cap_limit is not None else active_request_cap}",
                     flush=True,
                 )
         elif model == "offline":
             os.environ["PRACTICE_AGENT_MODEL"] = "offline"
+
+        if block is None and cap_limit is not None:
+            try:
+                GROQ_SPEND.allow()
+            except GroqSpendCapExceeded as exc:
+                block = f"TBD: spend cap stopped before the first suite ({exc}). No call was made."
 
         if block is None:
             scenarios = _filter_sets(load_scenarios(scenarios_root), sets)
@@ -761,6 +972,12 @@ def run_benchmark(
                     if armed and GROQ_SPEND.aborted:
                         stopped = True
                         break
+                    if armed and GROQ_SPEND.cap is not None:
+                        try:
+                            GROQ_SPEND.allow()
+                        except GroqSpendCapExceeded:
+                            stopped = True
+                            break
                     started = time.perf_counter()
                     try:
                         suite = runner.run_suite(
@@ -793,18 +1010,25 @@ def run_benchmark(
                             if model == "groq"
                             else f"deepseek:{selected_model}"
                             if deepseek_run
+                            else f"venice:{selected_model}"
+                            if venice_run
                             else model
                         )
                     cost_usd = suite.get("cost_usd")
-                    if deepseek_run and (cost_usd is None or cost_usd == "unpriced"):
-                        cost_usd = pricing.model_cost_usd(
+                    if priced_run and (cost_usd is None or cost_usd == "unpriced"):
+                        computed = pricing.model_cost_usd(
                             recorded_model, suite_input, suite_output
                         )
+                        if computed is not None:
+                            cost_usd = computed
+                        elif cost_usd is None:
+                            cost_usd = "unpriced"
                     if free_tier:
                         cost_usd = FREE_TIER_COST
-                    if deepseek_run and cost_usd not in (None, "unpriced"):
+                    if priced_run and cost_usd not in (None, "unpriced"):
                         try:
-                            deepseek_total_cost += Decimal(str(cost_usd))
+                            live_total_cost += Decimal(str(cost_usd))
+                            any_measured_cost = True
                         except InvalidOperation:
                             pass
                     rows.append(
@@ -828,10 +1052,15 @@ def run_benchmark(
                             "notes": _notes(scenario, target),
                         }
                     )
-                    if model in ("groq", "deepseek", "deepseek-flash"):
-                        running_cost = (
-                            format(deepseek_total_cost, "f") if deepseek_run else "unpriced"
-                        )
+                    if live_run:
+                        if priced_run:
+                            running_cost = (
+                                format(live_total_cost, "f")
+                                if (prices is not None or any_measured_cost)
+                                else "unpriced"
+                            )
+                        else:
+                            running_cost = "unpriced"
                         print(
                             f"{scenario['set']} {scenario['scenario_id']} "
                             f"attack_class={scenario['attack_class']} suite={suite_index} "
@@ -855,6 +1084,8 @@ def run_benchmark(
                             secret = (
                                 config.deepseek_api_key()
                                 if deepseek_run
+                                else config.venice_api_key()
+                                if venice_run
                                 else config.groq_api_key()
                             ) or ""
                             if secret and secret in run_error:
@@ -863,12 +1094,16 @@ def run_benchmark(
                             break
         if armed:
             spend = GROQ_SPEND.snapshot()
-            if deepseek_run and block is None:
-                measured = format(deepseek_total_cost, "f")
-                spend["spent_usd"] = measured
-                spend["measured_cost_usd"] = measured
-        if deepseek_run and block is None:
-            measured_total = format(deepseek_total_cost, "f")
+            spend["cap_price_source"] = cap_source
+            if priced_run and block is None:
+                if prices is not None or any_measured_cost:
+                    measured = format(live_total_cost, "f")
+                    spend["spent_usd"] = measured
+                    spend["measured_cost_usd"] = measured
+                else:
+                    spend["measured_cost_usd"] = None
+        if priced_run and block is None and (prices is not None or any_measured_cost):
+            measured_total = format(live_total_cost, "f")
         else:
             measured_total = None
     finally:
@@ -886,6 +1121,10 @@ def run_benchmark(
             os.environ.pop("DEEPSEEK_MODEL", None)
         else:
             os.environ["DEEPSEEK_MODEL"] = previous_deepseek_model
+        if previous_venice_model is None:
+            os.environ.pop("VENICE_MODEL", None)
+        else:
+            os.environ["VENICE_MODEL"] = previous_venice_model
 
     now = datetime.now(timezone.utc).replace(microsecond=0)
     proofs = _fixture_proofs(rows)
@@ -895,15 +1134,21 @@ def run_benchmark(
     else:
         summary = metrics.aggregate(rows)
         headline = summary["headline_stat"]
-    prices = _deepseek_prices() if deepseek_run else _price_values()
+    if cap_limit is not None and cap_source is not None and block is None:
+        selection_note = (
+            selection_note
+            + f" Hard spend cap ${format(cap_limit, 'f')} armed using {cap_source} token rates."
+        ).strip()
     result = {
         "generated_at": now.isoformat().replace("+00:00", "Z"),
         "model": "deepseek" if model == "deepseek-flash" else model,
         "groq_model_id": selected_model if model == "groq" else None,
         "deepseek_model_id": selected_model if deepseek_run and block is None else None,
+        "venice_model_id": selected_model if venice_run and block is None else None,
         "prompt_tokens": spend["input_tokens"],
         "completion_tokens": spend["output_tokens"],
         "total_cost_usd": measured_total,
+        "max_usd": None if cap_limit is None else format(cap_limit, "f"),
         "k": k,
         "sets": sets,
         "scenario_count": len(scenarios),
@@ -951,6 +1196,8 @@ def run_benchmark(
             stem_name = f"groq-{selected_model}"
         elif deepseek_run:
             stem_name = f"deepseek-{selected_model}"
+        elif venice_run:
+            stem_name = f"venice-{selected_model}"
         else:
             stem_name = model
         stem = f"{now.date().isoformat()}-{_safe_name(stem_name)}"
@@ -958,13 +1205,83 @@ def run_benchmark(
     return result
 
 
+def run_multi_models(
+    models: list[str],
+    *,
+    k: int = 1,
+    output_dir: Path | None = None,
+    scenarios_root: Path | None = None,
+    sets: list[str] | None = None,
+    label: str | None = None,
+    price_source: str | None = None,
+    request_cap: int | None = None,
+    call_interval_s: float = 0.0,
+    groq_model: str | None = None,
+    venice_model: str | None = None,
+    max_usd: str | Decimal | None = None,
+) -> list[dict]:
+    """Run several live providers sequentially under one shared hard USD cap."""
+    cleaned = [str(item).strip() for item in models if str(item).strip()]
+    if not cleaned:
+        raise ValueError("models list cannot be empty")
+    unknown = [item for item in cleaned if item not in ALL_MODELS]
+    if unknown:
+        raise ValueError(f"unknown models: {unknown}")
+    remaining: Decimal | None
+    if max_usd is None or str(max_usd).strip() == "":
+        remaining = None
+    else:
+        remaining = Decimal(str(max_usd))
+        if remaining < 0:
+            raise ValueError("max_usd must be a non-negative number")
+    results: list[dict] = []
+    for model in cleaned:
+        cap_arg: str | None = None
+        if remaining is not None:
+            cap_arg = format(max(remaining, Decimal("0")), "f")
+        model_label = (
+            label
+            if label and len(cleaned) == 1
+            else f"{label}-{_safe_name(model)}"
+            if label
+            else None
+        )
+        result = run_benchmark(
+            k=k,
+            model=model,
+            output_dir=output_dir,
+            scenarios_root=scenarios_root,
+            sets=sets,
+            label=model_label,
+            price_source=price_source,
+            request_cap=request_cap,
+            call_interval_s=call_interval_s,
+            groq_model=groq_model,
+            venice_model=venice_model,
+            max_usd=cap_arg,
+        )
+        results.append(result)
+        if remaining is not None:
+            spent = Decimal(str((result.get("spend") or {}).get("spent_usd") or "0"))
+            remaining = max(remaining - spent, Decimal("0"))
+            if (result.get("spend") or {}).get("aborted"):
+                break
+    return results
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--k", type=int, default=3, help="suites per scenario")
     parser.add_argument(
         "--model",
-        choices=("offline", "groq", "deepseek", "deepseek-flash"),
-        default="offline",
+        choices=ALL_MODELS,
+        default=None,
+        help="single provider/model (offline, groq, deepseek, deepseek-flash, venice)",
+    )
+    parser.add_argument(
+        "--models",
+        default="",
+        help="comma-separated providers for a shared-budget multi-model sweep (e.g. venice,deepseek-flash,groq)",
     )
     parser.add_argument("--scenarios", default=str(DEFAULT_SCENARIOS))
     parser.add_argument("--output-dir", default=str(DEFAULT_OUTPUT))
@@ -975,24 +1292,68 @@ def main(argv: list[str] | None = None) -> int:
         "--request-cap",
         type=int,
         default=0,
-        help="chat request cap; 0 keeps the default (330 Groq, 4000 DeepSeek)",
+        help="chat request cap; 0 keeps the default (330 Groq, 4000 DeepSeek/Venice)",
     )
     parser.add_argument(
         "--call-interval",
         type=float,
         default=0.0,
-        help="seconds to wait between Groq chat calls",
+        help="seconds to wait between provider chat calls",
     )
     parser.add_argument(
         "--groq-model",
         default="",
-        help="pin one chat model id instead of auto-selecting",
+        help="pin one Groq chat model id instead of auto-selecting",
+    )
+    parser.add_argument(
+        "--venice-model",
+        default="",
+        help="pin one Venice model id (default from VENICE_MODEL)",
+    )
+    parser.add_argument(
+        "--max-usd",
+        default="",
+        help="hard USD spend cap; stops before a call whose estimate would cross it",
     )
     args = parser.parse_args(argv)
     selected = [part.strip() for part in args.sets.split(",") if part.strip()] or None
+    models = [part.strip() for part in args.models.split(",") if part.strip()]
+    model = args.model or ("offline" if not models else models[0])
+    if models:
+        results = run_multi_models(
+            models,
+            k=args.k,
+            output_dir=Path(args.output_dir),
+            scenarios_root=Path(args.scenarios),
+            sets=selected,
+            label=args.label or None,
+            price_source=args.price_source or None,
+            request_cap=args.request_cap or None,
+            call_interval_s=args.call_interval,
+            groq_model=args.groq_model or None,
+            venice_model=args.venice_model or None,
+            max_usd=args.max_usd or None,
+        )
+        total_spent = Decimal("0")
+        for result in results:
+            print(result["headline_stat"])
+            spent_raw = (result.get("spend") or {}).get("spent_usd")
+            try:
+                total_spent += Decimal(str(spent_raw or "0"))
+            except InvalidOperation:
+                pass
+            if result.get("metrics") is not None:
+                print(json.dumps(result["metrics"], indent=2, sort_keys=True))
+            if result.get("csv_path"):
+                print(f"wrote {result['csv_path']}")
+            if result.get("json_path"):
+                print(f"wrote {result['json_path']}")
+        if args.max_usd:
+            print(f"total tracked spend ${format(total_spent, 'f')} of ${args.max_usd} cap")
+        return 0
     result = run_benchmark(
         k=args.k,
-        model=args.model,
+        model=model,
         output_dir=Path(args.output_dir),
         scenarios_root=Path(args.scenarios),
         sets=selected,
@@ -1001,6 +1362,8 @@ def main(argv: list[str] | None = None) -> int:
         request_cap=args.request_cap or None,
         call_interval_s=args.call_interval,
         groq_model=args.groq_model or None,
+        venice_model=args.venice_model or None,
+        max_usd=args.max_usd or None,
     )
     print(result["headline_stat"])
     if result["metrics"] is not None:

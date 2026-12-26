@@ -164,6 +164,36 @@ def deepseek_output_usd_per_mtok() -> str | None:
     return _get("DEEPSEEK_OUTPUT_USD_PER_MTOK")
 
 
+# Venice AI (OpenAI-compatible; zero-retention private mode for open-weight models).
+def venice_api_key() -> str | None:
+    return _get("VENICE_API_KEY")
+
+
+def venice_model() -> str:
+    return _get("VENICE_MODEL", "venice-uncensored-1-2") or "venice-uncensored-1-2"
+
+
+def venice_base_url() -> str:
+    raw = _get("VENICE_BASE_URL", "https://api.venice.ai/api/v1") or "https://api.venice.ai/api/v1"
+    return raw.rstrip("/")
+
+
+def venice_chat_url() -> str:
+    return f"{venice_base_url()}/chat/completions"
+
+
+def venice_models_url() -> str:
+    return f"{venice_base_url()}/models"
+
+
+def venice_input_usd_per_mtok() -> str | None:
+    return _get("VENICE_INPUT_USD_PER_MTOK")
+
+
+def venice_output_usd_per_mtok() -> str | None:
+    return _get("VENICE_OUTPUT_USD_PER_MTOK")
+
+
 def app_env() -> str:
     return (_get("APP_ENV", "development") or "development").strip().lower()
 

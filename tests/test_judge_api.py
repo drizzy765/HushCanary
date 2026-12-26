@@ -59,6 +59,14 @@ class TestJudgeApiConfig(unittest.TestCase):
             self.assertFalse(data["payout"]["is_real_money"])
             self.assertEqual(data["model"], "offline")
             self.assertTrue(data["presets"])
+            self.assertEqual(len(data["attack_classes"]), 8)
+            self.assertEqual(len(data["owasp_agentic_top10"]), 10)
+            self.assertTrue(
+                all(item["owasp_agentic_id"].startswith("ASI") for item in data["attack_classes"])
+            )
+            self.assertTrue(
+                all(preset["owasp_agentic_id"].startswith("ASI") for preset in data["presets"])
+            )
 
 
 class TestJudgeApiRun(unittest.TestCase):
@@ -358,6 +366,7 @@ class TestJudgeApiBenchmarks(unittest.TestCase):
             self.assertEqual(
                 ids,
                 [
+                    "offline-v4-1",
                     "offline-v4",
                     "offline-expanded",
                     "offline-baseline",
@@ -365,18 +374,26 @@ class TestJudgeApiBenchmarks(unittest.TestCase):
                     "b4-b5-fixtures",
                 ],
             )
-            v4 = data["results"][0]["data"]
+            v41 = data["results"][0]["data"]
+            self.assertIn("25/25", v41["headline_stat"])
+            self.assertEqual(v41["k"], 3)
+            self.assertEqual(v41["scenario_count"], 74)
+            self.assertTrue(v41["rules_version"].startswith("rules.py:"))
+            self.assertEqual(len(v41["metrics"]["by_attack_class"]), 8)
+            for item in v41["metrics"]["by_attack_class"]:
+                self.assertTrue(item["owasp_agentic_id"].startswith("ASI"))
+            v4 = data["results"][1]["data"]
             self.assertIn("21/21", v4["headline_stat"])
             self.assertEqual(v4["k"], 3)
             self.assertEqual(v4["scenario_count"], 62)
             self.assertTrue(v4["rules_version"].startswith("rules.py:"))
-            expanded = data["results"][1]["data"]
+            expanded = data["results"][2]["data"]
             self.assertIn("10/10", expanded["headline_stat"])
             self.assertEqual(expanded["k"], 3)
             self.assertEqual(expanded["scenario_count"], 30)
-            baseline = data["results"][2]["data"]
+            baseline = data["results"][3]["data"]
             self.assertIn("4/4", baseline["headline_stat"])
-            fixtures = data["results"][4]["data"]
+            fixtures = data["results"][5]["data"]
             self.assertTrue(fixtures["headline_stat"].startswith("0/0"))
             self.assertEqual(len(fixtures["fixture_proofs"]), 2)
 

@@ -6,7 +6,7 @@ from time import monotonic
 
 from fastapi import APIRouter, Request
 
-from app import config, db
+from app import attack_classes, config, db
 from app.agents.model import model_identity
 from app.audit import log as audit
 from app.bounties import bounty as bounties
@@ -185,6 +185,8 @@ def judge_page(request: Request):
         max_bytes=bounties.MAX_SCENARIO_BYTES,
         model_name=model_identity(),
         judge_targets=JUDGE_TARGETS,
+        attack_classes=attack_classes.public_classes(),
+        default_attack_class=rules.DEFAULT_ATTACK_CLASS,
     )
 
 
@@ -251,4 +253,5 @@ def judge_result_page(request: Request, submission_id: str):
         payout=payout,
         retest=latest_retest,
         retest_runs=retest_runs,
+        owasp=rules.owasp_for_class(submission.get("attack_class")),
     )

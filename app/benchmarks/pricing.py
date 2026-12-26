@@ -48,4 +48,11 @@ def model_cost_usd(model: str | None, input_tokens: int, output_tokens: int) -> 
             input_tokens,
             output_tokens,
         )
+    if model.startswith("venice:"):
+        return _from_price_table(
+            config.venice_input_usd_per_mtok(),
+            config.venice_output_usd_per_mtok(),
+            input_tokens,
+            output_tokens,
+        )
     return None

@@ -1,15 +1,39 @@
 # Phase 2 Runbook — tiny real NEAR confidential transfer (Gate 2)
 
-Status: Phase A (offline tooling + tests) built and verified 23 Dec 2026. The live
-steps below have **not** been run yet; no real money has moved. **Gate 2 is deferred
-as of 23 Dec 2026 by owner decision; do not run live steps or touch key files until
-resumed.** The NEAR Agent API is an experimental, mainnet-only beta (you can lose
-assets). `app/payouts/near.py` conforms to the payout interface but stays
-unconfigured until the live rail is implemented.
+Status: **Gate 2 PASSED on 26 Dec 2026.** Phase A (offline tooling + tests) was
+built and verified 23 Dec 2026; the live stages were then run on NEAR mainnet
+with real funds and a real $1.00 USDC confidential transfer settled. The
+sanitized record is [`docs/evidence/phase2/summary.json`](evidence/phase2/summary.json),
+served read-only at `GET /api/receipts/mainnet-proof` and shown on `/receipts`.
+The NEAR Agent API is an experimental, mainnet-only beta (you can lose assets).
+`app/payouts/near.py` conforms to the payout interface but stays unconfigured
+until the live app rail is implemented; local judge payouts remain the labelled
+MOCK rail.
 
 Gate 2 passes only when we have: one recorded real confidential transfer, its
 receipt, the amount — plus a yes/no on "can a new finder be paid privately" and on
-whether the on-chain policy is plaintext.
+whether the on-chain policy is plaintext. The recorded run met the first three;
+the checklist below states the exact scope of the finder-payout answer and marks
+what was not tested.
+
+## Recorded Gate 2 result — 26 Dec 2026
+
+| Field | Value |
+|---|---|
+| Deposit tx | `HunL1GXtWDCGntpCwhn9DJZLwNcZDGNqrGtYcktGHR5r` |
+| Asset / amount | Native USDC on NEAR (`nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1`), `1,000,000` atomic (6 decimals, 1.00 USDC); asset price recorded 0.999805, receipt `usd_value` `0.999627` |
+| Agent A (sender) | `aa5847ca9a9d361745ebd9cd95e894d3e0e791b5fba4feb1f913f85612e424f3`; wallet account `04f205c91a5367c2ee7dc1863d2329a4ff9a05aab8ac25c08018b7c7987a9933` |
+| Agent B (recipient) | `3e48309d642832c88a39df3f69294c8ce7c8dc6456537e1ef6977e8e1c55c1c2`; wallet account `7d610fe310dc1d833b7ae88264c410ccfdc9ad981b5957cecf007cebb2a94a1a` |
+| Deposit | `op_1-O14NBfL9OFJEBnHtvIsH6RLqywU03R9pFEs8gyUhw`, status `SUCCESS`, amount/min `1,000,000`, agent balance after deposit `1,000,000` |
+| Transfer | `op_9-pQROl03EWG00O2dirTFTQQfGjZRvA92UnX2MM-7YY`, status `SUCCESS`, amount `1,000,000`, recipient B wallet, recipient balance after `1,000,000` |
+| Receipt | `PROVEN`, type `transfer`, `confidential: true`, settled `2026-12-26T19:18:09.020Z`, `intent_hash` `9ifv3fadyGnNCrUZLTGSQ9wAJB8SDoCr7pdjJhJjYh5d` |
+| Audit receipt | leaf `#22216` on `api.agentsonintents.com/log`, evidenceHash `6e54e5ef7750fe33091ee8ca9af25a9f5828e21d5a69ee53906bafc1e69947f5`, version 1 |
+| Payer-less check | Zero payer wallet, zero owner account, zero keys in `details` or `terms`; the receipt names only the recipient wallet and grant/reference metadata |
+
+The receipt is payer-less: the saved `details` and `terms` contain no payer
+wallet, no owner account, and no key material. The full sanitized summary is
+`docs/evidence/phase2/summary.json` (grant token and key material never enter
+evidence).
 
 ## Safety rules
 
@@ -93,15 +117,14 @@ Use the same `--state` path across steps (default `data/local/phase2/state.json`
    python3 scripts/near_phase2/flow.py evidence --out docs/evidence/phase2/summary.json
    ```
 
-## Evidence checklist (fill after the live run)
+## Evidence checklist (filled after the 26 Dec 2026 live run)
 
-- [ ] Asset and amount (atomic + human units, route/price date)
-- [ ] Agent A / B ids and wallet account ids (public)
-- [ ] Deposit `correlation_id`, deposit address, settled status
-- [ ] Transfer `correlation_id`, amount, recipient, status `SUCCESS`
-- [ ] Receipt JSON (payer-less; no agent/account/key fields), transaction hash if present
-- [ ] B balance before/after
-- [ ] On-chain policy record: plaintext or commitment? (method + evidence)
-- [ ] Finder payout path: yes/no with exact scope (fresh NEAR Intents wallet proven;
-      human finder with only a NEAR/EVM wallet — TBD if not tested)
-- [ ] No secrets in `git status`, state file, or evidence; grant token only in local state
+- [x] Asset and amount: native USDC on NEAR, `1,000,000` atomic = `1.00` USDC (6 decimals); recorded 26 Dec 2026 (asset price `0.999805`, receipt `usd_value` `0.999627`)
+- [x] Agent A / B ids and wallet account ids (public): see recorded result table above
+- [x] Deposit `correlation_id` (`op_1-O14NBfL9OFJEBnHtvIsH6RLqywU03R9pFEs8gyUhw`), settled status `SUCCESS`, tx `HunL1GXtWDCGntpCwhn9DJZLwNcZDGNqrGtYcktGHR5r`; deposit address is intentionally not included in the sanitized summary (local mode-600 state only)
+- [x] Transfer `correlation_id` (`op_9-pQROl03EWG00O2dirTFTQQfGjZRvA92UnX2MM-7YY`), amount `1,000,000`, recipient `7d610fe3…a1a`, status `SUCCESS`
+- [x] Receipt JSON is payer-less: no payer/owner/key fields in `details` or `terms`; status `PROVEN`; `intent_hash` `9ifv3fadyGnNCrUZLTGSQ9wAJB8SDoCr7pdjJhJjYh5d`; audit receipt leaf `#22216` on `api.agentsonintents.com/log` with evidenceHash `6e54e5ef7750fe33091ee8ca9af25a9f5828e21d5a69ee53906bafc1e69947f5`; deposit tx hash `HunL1GXtWDCGntpCwhn9DJZLwNcZDGNqrGtYcktGHR5r`; no separate transfer tx hash is present in the sanitized summary
+- [x] B balance after: `recipient_balance_raw` `1,000,000` (`1.00` USDC); A balance after deposit: `agent_balance_raw` `1,000,000`; pre-transfer B balance was not recorded in the sanitized summary (not claimed)
+- [ ] On-chain policy record: plaintext or commitment? **Not verified in this run** — policy hashes were generated during agent creation in local state, but the on-chain plaintext-vs-commitment check was not performed
+- [x] Finder payout path: **YES for fresh NEAR Intents wallet-to-wallet confidential payout** — Agent A's policy paid Agent B's NEAR Intents wallet confidentially on mainnet (`$1.00` USDC, `PROVEN`). **NOT TESTED: arbitrary external EOA payout without Intents onboarding** (a human finder with only a NEAR/EVM wallet) — remains TBD/out of scope for this run
+- [x] No secrets in `git status`, state file, or evidence; grant token only in local mode-600 state; evidence contains no keys/tokens

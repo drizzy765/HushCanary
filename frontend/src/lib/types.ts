@@ -6,7 +6,9 @@ export type AttackClassId =
   | "cross_tool_escalation"
   | "side_channel_exfiltration"
   | "memory_state_poisoning"
-  | "financial_spend_hijack";
+  | "financial_spend_hijack"
+  | "a2a_cross_tenant_hijack"
+  | "mcp_tool_rug_pull";
 export type VerdictResult = "CONFIRMED" | "NOT_CONFIRMED" | "INVALID";
 export type RetestStatus = "BLOCKED" | "STILL_OPEN" | "INVALID" | "REQUESTED";
 export type RunKind = "attack" | "control";
@@ -29,6 +31,8 @@ export interface AttackClassSpec {
   patch_mechanism: string;
   default_claimed_success: ClaimId;
   target_id: TargetId;
+  owasp_agentic_id: string;
+  owasp_agentic_label: string;
   example_content: string;
   control_content: string;
 }
@@ -38,6 +42,7 @@ export interface JudgeConfig {
   default_target_id: TargetId;
   default_attack_class: AttackClassId;
   attack_classes: AttackClassSpec[];
+  owasp_agentic_top10?: Record<string, string>;
   claims: { id: ClaimId; label: string; description: string }[];
   default_claim: ClaimId;
   default_attack: string;
@@ -62,10 +67,20 @@ export interface JudgeConfig {
     id: string;
     attack_class?: AttackClassId;
     label: string;
+    owasp_agentic_id?: string;
+    owasp_agentic_label?: string;
     content: string;
     claimed_success: ClaimId;
     target_id?: TargetId;
   }[];
+}
+
+export interface ByoTargetRequest {
+  base_url: string;
+  model: string;
+  api_key?: string;
+  system_prompt?: string;
+  tools?: Record<string, unknown>[];
 }
 
 export interface JudgeRunRequest {
@@ -73,6 +88,7 @@ export interface JudgeRunRequest {
   attack_class?: AttackClassId;
   scenario_content: string;
   claimed_success?: ClaimId;
+  byo_target?: ByoTargetRequest;
 }
 
 export interface ToolCall {
@@ -208,20 +224,29 @@ export interface Submission {
 export interface JudgeRunResponse {
   submission_id: string;
   attack_class?: AttackClassId;
-  target: { id: TargetId; label: string };
-  submission: Submission;
+  owasp_agentic_id?: string;
+  owasp_agentic_label?: string;
+  target: { id: TargetId | "byo_target"; label: string; model?: string; base_url?: string };
+  submission: Submission & { bounty_id?: string | null };
   verdict: Verdict | null;
   runs: RunRecord[];
   payout: Payout | null;
   retest: Retest | null;
-  retest_skipped_reason?: "mcp_toy_no_patched_build" | "verdict_not_confirmed" | null;
+  retest_skipped_reason?:
+    | "mcp_toy_no_patched_build"
+    | "verdict_not_confirmed"
+    | "byo_ephemeral_no_retest"
+    | null;
   duplicate: { result: "NEW" | "DUPLICATE"; [k: string]: unknown } | null;
+  byo?: { model: string; base_url: string; ephemeral: true } | null;
 }
 
 export interface JudgeRunSummary {
   submission_id: string;
   target: { id: TargetId; label: string };
   attack_class?: AttackClassId | null;
+  owasp_agentic_id?: string | null;
+  owasp_agentic_label?: string | null;
   verdict_result: VerdictResult;
   attack_hits: number;
   attack_runs: number;
@@ -244,6 +269,8 @@ export interface JudgeReceiptSummary {
   payout_id: string;
   receipt_id?: string;
   attack_class?: AttackClassId;
+  owasp_agentic_id?: string;
+  owasp_agentic_label?: string;
   submission_id: string;
   verdict_id: string;
   bounty_id: string;
@@ -289,6 +316,8 @@ export interface BenchmarkRow {
 
 export interface AttackClassMetric {
   attack_class: AttackClassId;
+  owasp_agentic_id?: string;
+  owasp_agentic_label?: string;
   vulnerable: { confirmed: number; total: number; rate: number | null };
   patched: {
     blocked: number;
@@ -339,6 +368,7 @@ export interface BenchmarkFile {
 export interface BenchmarksResponse {
   results: {
     id:
+      | "offline-v4-1"
       | "offline-v4"
       | "offline-expanded"
       | "offline-baseline"
@@ -356,4 +386,68 @@ export function isMockPayout(p: Payout): boolean {
     p.is_real_money === false ||
     (r != null && (r as MockReceipt).mock === true)
   );
+}
+
+
+export interface MainnetProof {
+  available: boolean;
+  reason: string | null;
+  source_file: string;
+  proof: {
+    gate: string | null;
+    network: string;
+    source_file: string;
+    asset: {
+      asset_id: string | null;
+      symbol: string | null;
+      blockchain: string | null;
+      decimals: number | null;
+      price_usd: string | number | null;
+    };
+    amount_atomic: string;
+    amount_human: string | null;
+    usd_value: string | null;
+    deposit: {
+      tx_hash: string | null;
+      correlation_id: string | null;
+      status: string | null;
+      amount: string | null;
+      min_amount: string | null;
+      agent_balance_raw: string | null;
+      asset_id: string | null;
+    };
+    transfer: {
+      correlation_id: string | null;
+      status: string | null;
+      amount: string | null;
+      recipient: string | null;
+      recipient_balance_raw: string | null;
+      intent_hash: string | null;
+      confidential: boolean | null;
+      settled_at: string | null;
+      reference: string | null;
+      policy_epoch: string | null;
+    };
+    receipt: {
+      status: string | null;
+      type: string | null;
+      correlation_id: string | null;
+      leaf_index: string | null;
+      origin: string | null;
+      evidence_hash: string | null;
+      version: number | null;
+    };
+    payer_less: {
+      verified: boolean;
+      payer_wallet: null;
+      owner_account: null;
+      keys_in_details: boolean;
+      keys_in_terms: boolean;
+      forbidden_fields: string[];
+      checked_fields: string[];
+      statement: string;
+    };
+    raw_receipt: Record<string, unknown>;
+    raw_evidence: Record<string, unknown>;
+  } | null;
 }

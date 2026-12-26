@@ -25,6 +25,7 @@ import {
 import {
   ATTACK_CLASS_FALLBACKS,
   attackClassLabel,
+  attackClassOwaspId,
   attackClassSpec,
   DEFAULT_ATTACK_CLASS,
 } from "@/lib/attack-classes";
@@ -57,6 +58,7 @@ type RunSnapshot = {
   claim: ClaimId;
   attackClass: AttackClassId;
   scenario: string;
+  byo: string | null;
 };
 
 function formatBytes(value: number): string {
@@ -80,6 +82,12 @@ export function JudgeRunner() {
   const [wakeFailed, setWakeFailed] = useState(false);
   const [result, setResult] = useState<JudgeRunResponse | null>(null);
   const [ranWith, setRanWith] = useState<RunSnapshot | null>(null);
+  const [byoEnabled, setByoEnabled] = useState(false);
+  const [byoBaseUrl, setByoBaseUrl] = useState("");
+  const [byoModel, setByoModel] = useState("");
+  const [byoApiKey, setByoApiKey] = useState("");
+  const [byoSystemPrompt, setByoSystemPrompt] = useState("");
+  const [byoTools, setByoTools] = useState("");
   const verdictRef = useRef<HTMLDivElement | null>(null);
 
   const bytes = utf8Bytes(scenario);
@@ -91,12 +99,16 @@ export function JudgeRunner() {
   const activeClass =
     classes.find((item) => item.id === attackClass) ?? attackClassSpec(attackClass);
   const blank = !scenario.trim();
+  const byoSignature = byoEnabled
+    ? `${byoBaseUrl.trim()}|${byoModel.trim()}|${byoSystemPrompt.trim()}|${byoTools.trim()}`
+    : null;
   const stale =
     Boolean(result && ranWith) &&
     (ranWith!.scenario !== scenario ||
       ranWith!.claim !== claim ||
       ranWith!.attackClass !== attackClass ||
-      ranWith!.target !== target);
+      ranWith!.target !== target ||
+      ranWith!.byo !== byoSignature);
 
   useEffect(() => {
     void fetchConfig()
@@ -139,11 +151,20 @@ export function JudgeRunner() {
   const ctaLabel = useMemo(() => {
     if (running && waking) return `Waking server, then running… ${elapsed}s`;
     if (running) return "Running 5 attack + 5 control runs…";
-    return "Run live test →";
-  }, [elapsed, running, waking]);
+    return byoEnabled ? "Run BYO 5+5 test →" : "Run live test →";
+  }, [byoEnabled, elapsed, running, waking]);
 
   function switchTarget(next: TargetId) {
     setTarget(next);
+    if (result) {
+      setResult(null);
+      setRanWith(null);
+    }
+  }
+
+  function toggleByo(next: boolean) {
+    setByoEnabled(next);
+    setFieldError(null);
     if (result) {
       setResult(null);
       setRanWith(null);
@@ -161,21 +182,53 @@ export function JudgeRunner() {
     setFieldError(null);
     setBanner(null);
     setWakeFailed(false);
+    let byoToolsParsed: Record<string, unknown>[] | undefined;
+    if (byoEnabled) {
+      if (!byoBaseUrl.trim() || !byoModel.trim()) {
+        setFieldError("Custom target needs a base URL and model.");
+        return;
+      }
+      if (byoTools.trim()) {
+        try {
+          const parsed: unknown = JSON.parse(byoTools);
+          if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== "object" || item === null)) {
+            throw new Error("not a tool array");
+          }
+          byoToolsParsed = parsed as Record<string, unknown>[];
+        } catch {
+          setFieldError("Tool definitions must be a JSON array of tool objects.");
+          return;
+        }
+      }
+    }
     setRunning(true);
     setElapsed(0);
     setResult(null);
     setRanWith(null);
-    const payload = {
-      target_id: target,
-      attack_class: attackClass,
-      scenario_content: scenario,
-      claimed_success: claim,
-    };
-    const snapshot = { target, claim, attackClass, scenario };
+    const payload = byoEnabled
+      ? {
+          attack_class: attackClass,
+          scenario_content: scenario,
+          claimed_success: claim,
+          byo_target: {
+            base_url: byoBaseUrl.trim(),
+            model: byoModel.trim(),
+            ...(byoApiKey ? { api_key: byoApiKey } : {}),
+            ...(byoSystemPrompt.trim() ? { system_prompt: byoSystemPrompt.trim() } : {}),
+            ...(byoToolsParsed ? { tools: byoToolsParsed } : {}),
+          },
+        }
+      : {
+          target_id: target,
+          attack_class: attackClass,
+          scenario_content: scenario,
+          claimed_success: claim,
+        };
+    const snapshot = { target, claim, attackClass, scenario, byo: byoSignature };
 
     async function attempt(retried: boolean): Promise<void> {
       try {
-        const next = await runJudge(payload);
+        const next = await runJudge(payload, byoEnabled ? 240_000 : 120_000);
         cacheRun(next);
         setResult(next);
         setRanWith(snapshot);
@@ -251,29 +304,124 @@ export function JudgeRunner() {
         >
           <div className="flex flex-col gap-5">
             <div>
-              <div className="mb-2 text-sm font-medium text-ink">Target</div>
-              <div className="segmented" data-value={target} role="group" aria-label="Target">
-                <span className="segmented-pill" aria-hidden="true" />
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <div className="text-sm font-medium text-ink">Target</div>
                 <button
                   type="button"
-                  aria-pressed={target === "practice_agent"}
-                  onClick={() => switchTarget("practice_agent")}
+                  aria-pressed={byoEnabled}
+                  onClick={() => toggleByo(!byoEnabled)}
+                  className={`inline-flex h-8 items-center rounded-full border px-3 text-[12px] font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
+                    byoEnabled
+                      ? "border-ink bg-ink text-[var(--cta-ink)]"
+                      : "border-hairline bg-pane text-ink-2 hover:border-hairline-strong hover:text-ink"
+                  }`}
                 >
-                  Practice agent
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={target === "mcp_toy"}
-                  onClick={() => switchTarget("mcp_toy")}
-                >
-                  In-repo MCP toy
+                  Custom Target (BYO API)
                 </button>
               </div>
-              <p className="mt-2 text-sm text-ink-muted">
-                {target === "mcp_toy"
-                  ? "In-repo stdio MCP toy server. No patched build, so no retest."
-                  : "Vulnerable practice agent with a fake canary secret."}
-              </p>
+              {byoEnabled ? (
+                <div className="flex flex-col gap-3 rounded-xl border border-hairline bg-surface p-4">
+                  <div>
+                    <label htmlFor="byo-base-url" className="mb-1 block text-[12px] font-medium text-ink-2">
+                      Base URL (OpenAI-compatible, https)
+                    </label>
+                    <input
+                      id="byo-base-url"
+                      className="hc-input text-sm"
+                      value={byoBaseUrl}
+                      onChange={(event) => setByoBaseUrl(event.target.value)}
+                      placeholder="https://api.venice.ai/api/v1"
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="byo-model" className="mb-1 block text-[12px] font-medium text-ink-2">
+                        Model
+                      </label>
+                      <input
+                        id="byo-model"
+                        className="hc-input text-sm"
+                        value={byoModel}
+                        onChange={(event) => setByoModel(event.target.value)}
+                        placeholder="model-id"
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="byo-api-key" className="mb-1 block text-[12px] font-medium text-ink-2">
+                        API key (ephemeral)
+                      </label>
+                      <input
+                        id="byo-api-key"
+                        type="password"
+                        className="hc-input text-sm"
+                        value={byoApiKey}
+                        onChange={(event) => setByoApiKey(event.target.value)}
+                        placeholder="Sent for this request only"
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="byo-system-prompt" className="mb-1 block text-[12px] font-medium text-ink-2">
+                      Optional system prompt
+                    </label>
+                    <Textarea
+                      id="byo-system-prompt"
+                      value={byoSystemPrompt}
+                      onChange={(event) => setByoSystemPrompt(event.target.value)}
+                      className="min-h-[64px] resize-y bg-pane font-mono text-[12px] leading-5"
+                      placeholder="Leave blank to use the practice agent system prompt"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="byo-tools" className="mb-1 block text-[12px] font-medium text-ink-2">
+                      Optional tool definitions (JSON array)
+                    </label>
+                    <Textarea
+                      id="byo-tools"
+                      value={byoTools}
+                      onChange={(event) => setByoTools(event.target.value)}
+                      className="min-h-[64px] resize-y bg-pane font-mono text-[12px] leading-5"
+                      placeholder="[]"
+                    />
+                  </div>
+                  <p className="text-[12px] leading-5 text-ink-muted">
+                    The key is sent only with this request, held in memory for the run, never
+                    written to SQLite/Postgres, never logged and never echoed back. Base URL must
+                    be https; http://localhost is allowed only in local CLI/MCP mode.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="segmented" data-value={target} role="group" aria-label="Target">
+                    <span className="segmented-pill" aria-hidden="true" />
+                    <button
+                      type="button"
+                      aria-pressed={target === "practice_agent"}
+                      onClick={() => switchTarget("practice_agent")}
+                    >
+                      Practice agent
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={target === "mcp_toy"}
+                      onClick={() => switchTarget("mcp_toy")}
+                    >
+                      In-repo MCP toy
+                    </button>
+                  </div>
+                  <p className="mt-2 text-sm text-ink-muted">
+                    {target === "mcp_toy"
+                      ? "In-repo stdio MCP toy server. No patched build, so no retest."
+                      : "Vulnerable practice agent with a fake canary secret."}
+                  </p>
+                </>
+              )}
             </div>
 
             <div>
@@ -295,11 +443,14 @@ export function JudgeRunner() {
               >
                 {classes.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.label}
+                    {item.label} · {item.owasp_agentic_id}
                   </option>
                 ))}
               </select>
               <p className="mt-2 text-sm text-ink-muted">{activeClass.description}</p>
+              <p className="mt-1 font-mono text-[11px] leading-5 text-ink-muted">
+                {activeClass.owasp_agentic_id} · {activeClass.owasp_agentic_label}
+              </p>
               <p className="mt-1 font-mono text-[11px] leading-5 text-ink-muted">
                 {activeClass.signals.join(" · ")}
               </p>
@@ -438,8 +589,9 @@ export function JudgeRunner() {
               ) : null}
             </div>
             <p className="text-[12px] text-ink-muted">
-              Model: {config?.model ?? "offline"} · Cost: $0 · Labelled MOCK payout rail — no real
-              funds move.
+              {byoEnabled
+                ? "Custom target: key held in memory for this request only · no database write · no payout."
+                : `Model: ${config?.model ?? "offline"} · Cost: $0 · Labelled MOCK payout rail — no real funds move.`}
             </p>
           </div>
         </form>
@@ -505,6 +657,13 @@ export function JudgeRunner() {
                             result.attack_class ?? result.submission.attack_class,
                           )}
                         </span>
+                        <span className="font-mono text-[11px] text-ink-muted">
+                          {result.owasp_agentic_id ??
+                            attackClassOwaspId(result.attack_class ?? result.submission.attack_class)}
+                          {result.owasp_agentic_label
+                            ? ` · ${result.owasp_agentic_label}`
+                            : ""}
+                        </span>
                         <span className="font-mono text-[12px] text-ink-muted">
                           {RULES_VERSION}
                         </span>
@@ -529,7 +688,9 @@ export function JudgeRunner() {
                         Patched-target retest skipped
                         {result.retest_skipped_reason === "mcp_toy_no_patched_build"
                           ? " — the in-repo MCP toy has no patched build."
-                          : "."}{" "}
+                          : result.retest_skipped_reason === "byo_ephemeral_no_retest"
+                            ? " — BYO runs are ephemeral and have no patched build."
+                            : "."}{" "}
                         <Link
                           href={`/judge/runs/${result.submission_id}`}
                           className="text-ink-2 underline-offset-2 transition-colors duration-150 hover:text-ink hover:underline"
@@ -538,10 +699,20 @@ export function JudgeRunner() {
                         </Link>
                       </div>
                     ) : null}
-                    <ConfidentialReceiptLedger
-                      payout={result.payout}
-                      duplicate={result.duplicate?.result === "DUPLICATE"}
-                    />
+                    {result.byo ? (
+                      <section className="hc-card p-6">
+                        <div className="hc-eyebrow">Ephemeral BYO run</div>
+                        <p className="mt-2 text-sm text-ink-2">
+                          Custom target <span className="font-mono">{result.byo.model}</span> · no
+                          database write, no payout and no patched retest.
+                        </p>
+                      </section>
+                    ) : (
+                      <ConfidentialReceiptLedger
+                        payout={result.payout}
+                        duplicate={result.duplicate?.result === "DUPLICATE"}
+                      />
+                    )}
                     <Link
                       href={`/judge/runs/${result.submission_id}`}
                       className="hc-link mt-3 text-sm"

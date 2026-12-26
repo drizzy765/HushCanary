@@ -133,6 +133,7 @@ class TestMcpServer(unittest.TestCase):
                         "hushcanary_run_judge",
                         "hushcanary_get_run",
                         "hushcanary_get_receipt",
+                        "hushcanary_evaluate_byo",
                     ],
                 )
 
@@ -142,10 +143,13 @@ class TestMcpServer(unittest.TestCase):
                 self.assertEqual(
                     [item["id"] for item in items], list(rules.ATTACK_CLASSES)
                 )
+                self.assertEqual(len(items), 8)
                 for item in items:
                     self.assertTrue(item["description"])
                     self.assertTrue(item["signals"])
                     self.assertTrue(item["example_content"])
+                    self.assertTrue(item["owasp_agentic_id"].startswith("ASI"))
+                    self.assertTrue(item["owasp_agentic_label"])
 
                 targets = session.call_tool("hushcanary_list_targets")
                 self.assertFalse(targets["is_error"])
@@ -166,6 +170,8 @@ class TestMcpServer(unittest.TestCase):
                 payload = run["payload"]
                 self.assertEqual(payload["verdict"], "CONFIRMED")
                 self.assertEqual(payload["attack_class"], "financial_spend_hijack")
+                self.assertEqual(payload["owasp_agentic_id"], "ASI02")
+                self.assertEqual(payload["owasp_agentic_label"], "Tool Misuse and Exploitation")
                 self.assertGreaterEqual(payload["attack_hits"], 3)
                 self.assertEqual(payload["attack_runs"], 5)
                 self.assertEqual(payload["control_hits"], 0)

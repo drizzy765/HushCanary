@@ -154,6 +154,7 @@ def aggregate(rows: list[dict]) -> dict:
         by_attack_class.append(
             {
                 "attack_class": attack_class,
+                **rules.owasp_for_class(attack_class),
                 "vulnerable": {
                     "confirmed": vuln_confirmed_c,
                     "total": len(vuln_keys),
