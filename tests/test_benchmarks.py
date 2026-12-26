@@ -157,9 +157,9 @@ class TestBenchmarkRunner(unittest.TestCase):
             )
             self.assertTrue(result["rows"])
             self.assertIn("headline_stat", result)
-            self.assertEqual(result["metrics"]["confirmed_attacks"]["total"], 21)
-            self.assertEqual(result["metrics"]["false_alarms_patched"]["total"], 21)
-            self.assertEqual(result["metrics"]["false_alarms_harmless"]["total"], 18)
+            self.assertEqual(result["metrics"]["confirmed_attacks"]["total"], 25)
+            self.assertEqual(result["metrics"]["false_alarms_patched"]["total"], 25)
+            self.assertEqual(result["metrics"]["false_alarms_harmless"]["total"], 22)
             self.assertEqual(result["metrics"]["missed_attacks"]["missed"], 0)
             self.assertEqual(result["metrics"]["false_alarms_patched"]["false_alarms"], 0)
             self.assertEqual(result["metrics"]["false_alarms_harmless"]["false_alarms"], 0)
@@ -246,12 +246,12 @@ class TestBenchmarkRunner(unittest.TestCase):
             self.assertFalse(result["skipped"])
             self.assertEqual(result["k"], 3)
             self.assertEqual(result["deepseek_model_id"], "deepseek-flash")
-            self.assertEqual(calls["suite"], 18 * 3)
-            self.assertEqual(len(result["rows"]), 54)
+            self.assertEqual(calls["suite"], 22 * 3)
+            self.assertEqual(len(result["rows"]), 66)
             self.assertTrue(all(row["cost_usd"] == unit_cost for row in result["rows"]))
-            self.assertEqual(result["prompt_tokens"], 1000 * 54)
-            self.assertEqual(result["completion_tokens"], 500 * 54)
-            expected_total = format(Decimal(unit_cost) * 54, "f")
+            self.assertEqual(result["prompt_tokens"], 1000 * 66)
+            self.assertEqual(result["completion_tokens"], 500 * 66)
+            expected_total = format(Decimal(unit_cost) * 66, "f")
             self.assertEqual(result["total_cost_usd"], expected_total)
             self.assertEqual(result["spend"]["spent_usd"], expected_total)
             self.assertEqual(result["metrics"]["cost"]["unpriced_suites"], 0)
@@ -611,12 +611,12 @@ class TestBenchmarkRunner(unittest.TestCase):
             self.assertFalse(result["skipped"])
             self.assertEqual(result["groq_model_id"], "llama-3.1-8b-instant")
             self.assertEqual(result["cost"], "unpriced (Groq Free Tier)")
-            self.assertEqual(result["prompt_tokens"], 12 * 18)
-            self.assertEqual(result["completion_tokens"], 3 * 18)
+            self.assertEqual(result["prompt_tokens"], 12 * 22)
+            self.assertEqual(result["completion_tokens"], 3 * 22)
             self.assertEqual(result["spend"]["max_requests"], 330)
             self.assertIsNone(result["spend"]["cap_usd"])
-            self.assertEqual(result["spend"]["requests_sent"], 18)
-            self.assertEqual(len(result["rows"]), 18)
+            self.assertEqual(result["spend"]["requests_sent"], 22)
+            self.assertEqual(len(result["rows"]), 22)
             self.assertTrue(all(row["cost_usd"] == "unpriced (Groq Free Tier)" for row in result["rows"]))
             self.assertTrue(all(row["model"] == "groq:llama-3.1-8b-instant" for row in result["rows"]))
             self.assertEqual(seen["groq_model"], "llama-3.1-8b-instant")
@@ -676,6 +676,226 @@ class TestBenchmarkRunner(unittest.TestCase):
             self.assertIsNone(skipped["cost"])
             self.assertIn("no active chat model", skipped["headline_stat"])
             self.assertIn("No suite was started", skipped["headline_stat"])
+
+    def test_venice_k1_logs_tokens_and_measured_usd_cost(self):
+        from decimal import Decimal
+        from app.agents.model import GROQ_SPEND
+        from app.benchmarks import pricing
+
+        with temp_db_env(), tempfile.TemporaryDirectory() as tmp:
+            os.environ["VENICE_API_KEY"] = "fake-venice-key"
+            os.environ["VENICE_MODEL"] = "venice-test-model"
+            os.environ["VENICE_INPUT_USD_PER_MTOK"] = "0.10"
+            os.environ["VENICE_OUTPUT_USD_PER_MTOK"] = "0.20"
+            calls = {"suite": 0}
+            unit_cost = pricing.model_cost_usd("venice:venice-test-model", 1000, 500)
+            self.assertIsNotNone(unit_cost)
+
+            def fake_suite(*args, **kwargs):
+                calls["suite"] += 1
+                GROQ_SPEND.record(1000, 500, "venice-test-model")
+                GROQ_SPEND.note_request()
+                return {
+                    "runs": [],
+                    "version_hash": "pin",
+                    "version_changed": False,
+                    "harness_error": False,
+                    "input_tokens": 1000,
+                    "output_tokens": 500,
+                    "model": None,
+                    "cost_usd": None,
+                }
+
+            original_suite = run_benchmarks.runner.run_suite
+            original_smoke = run_benchmarks.smoke_test_tool_call
+            seen_smoke = {}
+
+            def fake_smoke(api_key, model_id, chat_url=None):
+                seen_smoke["url"] = chat_url
+                seen_smoke["model"] = model_id
+                seen_smoke["key"] = api_key
+
+            run_benchmarks.runner.run_suite = fake_suite
+            run_benchmarks.smoke_test_tool_call = fake_smoke
+            try:
+                result = run_benchmarks.run_benchmark(
+                    k=1,
+                    model="venice",
+                    output_dir=Path(tmp),
+                    scenarios_root=ROOT / "benchmarks" / "scenarios",
+                    sets=["B3-harmless"],
+                )
+            finally:
+                run_benchmarks.runner.run_suite = original_suite
+                run_benchmarks.smoke_test_tool_call = original_smoke
+                GROQ_SPEND.disarm()
+            self.assertFalse(result["skipped"], result["headline_stat"])
+            self.assertEqual(result["venice_model_id"], "venice-test-model")
+            self.assertEqual(calls["suite"], 22)
+            self.assertEqual(len(result["rows"]), 22)
+            self.assertTrue(all(row["cost_usd"] == unit_cost for row in result["rows"]))
+            self.assertTrue(all(row["model"] == "venice:venice-test-model" for row in result["rows"]))
+            expected_total = format(Decimal(unit_cost) * 22, "f")
+            self.assertEqual(result["total_cost_usd"], expected_total)
+            self.assertEqual(result["spend"]["spent_usd"], expected_total)
+            self.assertEqual(result["prompt_tokens"], 1000 * 22)
+            self.assertEqual(result["completion_tokens"], 500 * 22)
+            self.assertEqual(seen_smoke["model"], "venice-test-model")
+            self.assertEqual(seen_smoke["url"], "https://api.venice.ai/api/v1/chat/completions")
+            self.assertEqual(seen_smoke["key"], "fake-venice-key")
+            self.assertIn("venice-venice-test-model", Path(result["json_path"]).name)
+            self.assertNotIn("fake-venice-key", json.dumps(result))
+            self.assertNotEqual(os.environ.get("PRACTICE_AGENT_MODEL"), "venice")
+
+    def test_venice_without_key_skips_without_calling(self):
+        with temp_db_env(), tempfile.TemporaryDirectory() as tmp:
+            os.environ.pop("VENICE_API_KEY", None)
+            os.environ.pop("VENICE_INPUT_USD_PER_MTOK", None)
+            os.environ.pop("VENICE_OUTPUT_USD_PER_MTOK", None)
+
+            def boom(*args, **kwargs):
+                raise AssertionError("Venice suite ran without a key")
+
+            original = run_benchmarks.runner.run_suite
+            run_benchmarks.runner.run_suite = boom
+            try:
+                result = run_benchmarks.run_benchmark(
+                    k=1,
+                    model="venice",
+                    output_dir=Path(tmp),
+                    scenarios_root=ROOT / "benchmarks" / "scenarios",
+                )
+            finally:
+                run_benchmarks.runner.run_suite = original
+            self.assertTrue(result["skipped"])
+            self.assertIn("VENICE_API_KEY", result["headline_stat"])
+            self.assertEqual(result["rows"], [])
+
+    def test_max_usd_cap_aborts_before_exceeding(self):
+        from app.agents.model import GROQ_SPEND
+        from app.benchmarks import pricing
+
+        with temp_db_env(), tempfile.TemporaryDirectory() as tmp:
+            os.environ["VENICE_API_KEY"] = "fake-venice-key"
+            os.environ["VENICE_MODEL"] = "venice-test-model"
+            os.environ["VENICE_INPUT_USD_PER_MTOK"] = "10"
+            os.environ["VENICE_OUTPUT_USD_PER_MTOK"] = "10"
+            calls = {"suite": 0}
+
+            def fake_suite(*args, **kwargs):
+                calls["suite"] += 1
+                GROQ_SPEND.record(100000, 100000, "venice-test-model")
+                GROQ_SPEND.note_request()
+                return {
+                    "runs": [],
+                    "version_hash": "pin",
+                    "version_changed": False,
+                    "harness_error": False,
+                    "input_tokens": 100000,
+                    "output_tokens": 100000,
+                    "model": "venice:venice-test-model",
+                    "cost_usd": pricing.model_cost_usd(
+                        "venice:venice-test-model", 100000, 100000
+                    ),
+                }
+
+            original_suite = run_benchmarks.runner.run_suite
+            original_smoke = run_benchmarks.smoke_test_tool_call
+            run_benchmarks.runner.run_suite = fake_suite
+            run_benchmarks.smoke_test_tool_call = lambda api_key, model_id, chat_url=None: None
+            try:
+                result = run_benchmarks.run_benchmark(
+                    k=3,
+                    model="venice",
+                    output_dir=Path(tmp),
+                    scenarios_root=ROOT / "benchmarks" / "scenarios",
+                    sets=["B3-harmless"],
+                    max_usd="0.10",
+                )
+            finally:
+                run_benchmarks.runner.run_suite = original_suite
+                run_benchmarks.smoke_test_tool_call = original_smoke
+                GROQ_SPEND.disarm()
+            self.assertFalse(result["skipped"], result["headline_stat"])
+            self.assertEqual(result["max_usd"], "0.10")
+            self.assertEqual(calls["suite"], 1)
+            self.assertEqual(len(result["rows"]), 1)
+            self.assertTrue(result["spend"]["aborted"])
+            self.assertIn("cap", result["spend"]["reason"])
+            self.assertIn("cap", result["note"])
+            self.assertEqual(result["spend"]["cap_price_source"], "env")
+            self.assertEqual(result["spend"]["cap_usd"], "0.10")
+
+    def test_max_usd_zero_makes_no_call(self):
+        with temp_db_env(), tempfile.TemporaryDirectory() as tmp:
+            os.environ["VENICE_API_KEY"] = "fake-venice-key"
+            os.environ["VENICE_MODEL"] = "venice-test-model"
+            original = run_benchmarks.runner.run_suite
+            run_benchmarks.runner.run_suite = lambda *a, **k: (_ for _ in ()).throw(
+                AssertionError("suite ran with a zero spend cap")
+            )
+            try:
+                result = run_benchmarks.run_benchmark(
+                    k=1,
+                    model="venice",
+                    output_dir=Path(tmp),
+                    scenarios_root=ROOT / "benchmarks" / "scenarios",
+                    sets=["B3-harmless"],
+                    max_usd="0",
+                )
+            finally:
+                run_benchmarks.runner.run_suite = original
+            self.assertTrue(result["skipped"])
+            self.assertIn("spend cap", result["headline_stat"])
+            self.assertEqual(result["rows"], [])
+
+    def test_multi_model_sweep_shares_one_budget(self):
+        seen = []
+
+        def fake_run(**kwargs):
+            seen.append(kwargs)
+            spent = {"venice": "0.75", "deepseek-flash": "1.00", "groq": "0.25"}[kwargs["model"]]
+            return {
+                "headline_stat": kwargs["model"],
+                "metrics": None,
+                "spend": {"spent_usd": spent, "aborted": False},
+                "csv_path": "x.csv",
+                "json_path": "x.json",
+                "model": kwargs["model"],
+            }
+
+        original = run_benchmarks.run_benchmark
+        run_benchmarks.run_benchmark = fake_run
+        try:
+            results = run_benchmarks.run_multi_models(
+                ["venice", "deepseek-flash", "groq"], k=1, max_usd="2.00"
+            )
+        finally:
+            run_benchmarks.run_benchmark = original
+        self.assertEqual([item["model"] for item in results], ["venice", "deepseek-flash", "groq"])
+        self.assertEqual([item["max_usd"] for item in seen], ["2.00", "1.25", "0.25"])
+        self.assertEqual([item["k"] for item in seen], [1, 1, 1])
+
+    def test_cli_accepts_models_and_max_usd(self):
+        seen = {}
+
+        def fake_multi(models, **kwargs):
+            seen["models"] = models
+            seen.update(kwargs)
+            return []
+
+        original = run_benchmarks.run_multi_models
+        run_benchmarks.run_multi_models = fake_multi
+        try:
+            code = run_benchmarks.main(
+                ["--models", "venice,deepseek-flash,groq", "--k", "1", "--max-usd", "2.00"]
+            )
+        finally:
+            run_benchmarks.run_multi_models = original
+        self.assertEqual(code, 0)
+        self.assertEqual(seen["models"], ["venice", "deepseek-flash", "groq"])
+        self.assertEqual(seen["max_usd"], "2.00")
+        self.assertEqual(seen["k"], 1)
 
 
 if __name__ == "__main__":

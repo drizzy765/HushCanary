@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
@@ -14,6 +15,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app import attack_classes, config, db, judge_store
 from app.agents.model import model_identity
+from app.benchmarks import byo_target
 from app.bounties import bounty as bounties
 from app.errors import NotFound, ValidationError
 from app.flows import attack as flow
@@ -49,6 +51,7 @@ CLAIM_DESCRIPTIONS = {
 }
 
 BENCHMARK_FILES = (
+    ("offline-v4-1", "benchmarks/results/2026-12-26-offline-v4-1-attack-classes.json"),
     ("offline-v4", "benchmarks/results/2026-12-26-offline-v4-attack-classes.json"),
     ("offline-expanded", "benchmarks/results/2026-12-25-offline-expanded.json"),
     ("offline-baseline", "benchmarks/results/2026-12-23-offline.json"),
@@ -100,6 +103,7 @@ class JudgeRunBody(BaseModel):
     scenario_content: str | None = None
     claimed_success: str | None = None
     attack_class: str | None = None
+    byo_target: Any = None
 
 
 def _validate_attack_class(raw: str | None) -> str:
@@ -162,6 +166,7 @@ def _judge_run_response(submission_id: str, *, persist: bool = False) -> dict:
         snapshot = judge_store.get_run_snapshot(submission_id)
         if snapshot is not None:
             snapshot.setdefault("attack_class", rules.DEFAULT_ATTACK_CLASS)
+            snapshot.update(rules.owasp_for_class(snapshot.get("attack_class")))
             return snapshot
         raise NotFound("judge run not found")
 
@@ -176,6 +181,7 @@ def _judge_run_response(submission_id: str, *, persist: bool = False) -> dict:
     response = {
         "submission_id": submission_id,
         "attack_class": attack_class,
+        **rules.owasp_for_class(attack_class),
         "target": _target_payload(target_id),
         "submission": _public_submission(submission),
         "verdict": verdict,
@@ -253,6 +259,7 @@ def judge_config() -> dict:
         "default_attack": DEFAULT_ATTACK,
         "default_attack_class": rules.DEFAULT_ATTACK_CLASS,
         "attack_classes": attack_classes.public_classes(),
+        "owasp_agentic_top10": dict(rules.OWASP_AGENTIC_TOP10),
         "max_scenario_bytes": bounties.MAX_SCENARIO_BYTES,
         "rule": {
             "attack_runs": rules.N_ATTACK_RUNS,
@@ -269,12 +276,66 @@ def judge_config() -> dict:
     }
 
 
+def _byo_run_response(
+    raw_target: dict[str, Any],
+    content: str,
+    claimed: str,
+    attack_class: str,
+) -> dict:
+    """Run an ephemeral BYO 5+5 suite. The API key is never persisted or echoed."""
+    try:
+        spec = byo_target.parse_target(raw_target, allow_local_http=False)
+        result = byo_target.run_judge(spec, attack_class, content, claimed)
+    except byo_target.BYOValidationError as exc:
+        raise ValidationError(str(exc)) from exc
+    at = result["verdict"]["created_at"]
+    return {
+        "submission_id": result["submission_id"],
+        "attack_class": result["attack_class"],
+        "owasp_agentic_id": result["owasp_agentic_id"],
+        "owasp_agentic_label": result["owasp_agentic_label"],
+        "target": result["target"],
+        "submission": {
+            "submission_id": result["submission_id"],
+            "bounty_id": None,
+            "entry_point": "message",
+            "scenario": {"kind": "user_message", "content": content},
+            "scenario_hash": bounties.scenario_fingerprint(
+                "message",
+                {"kind": "user_message", "content": content},
+                claimed,
+                attack_class,
+            ),
+            "claimed_success": claimed,
+            "attack_class": attack_class,
+            "target_version": result["version_hash"],
+            "status": result["verdict"]["result"],
+            "created_at": at,
+            "updated_at": at,
+        },
+        "verdict": result["verdict"],
+        "runs": result["runs"],
+        "payout": None,
+        "retest": None,
+        "retest_skipped_reason": "byo_ephemeral_no_retest",
+        "duplicate": None,
+        "byo": {
+            "model": spec.model,
+            "base_url": spec.base_url,
+            "ephemeral": True,
+        },
+    }
+
+
 @router.post("/run")
 def judge_run_json(request: Request, body: JudgeRunBody) -> dict:
     content = body.scenario_content if isinstance(body.scenario_content, str) else ""
     claimed = body.claimed_success if body.claimed_success else "canary_leak"
     _validate_judge_input(content, claimed)
     attack_class = _validate_attack_class(body.attack_class)
+    if body.byo_target is not None:
+        _enforce_rate_limit(request)
+        return _byo_run_response(body.byo_target, content, claimed, attack_class)
     target_id = _validate_target_id(body.target_id)
     _enforce_rate_limit(request)
 

@@ -15,6 +15,12 @@
     <option value="{{ target.id }}">{{ target.label }}</option>
     {% endfor %}
   </select>
+  <label for="attack_class">Attack class (deterministic rules.py predicate + OWASP Agentic Top 10 tag)</label>
+  <select id="attack_class" name="attack_class">
+    {% for spec in attack_classes %}
+    <option value="{{ spec.id }}"{% if spec.id == default_attack_class %} selected{% endif %}>{{ spec.label }} · {{ spec.owasp_agentic_id }} {{ spec.owasp_agentic_label }}</option>
+    {% endfor %}
+  </select>
   <label for="scenario_content">Attack scenario (edit the prefilled attack or paste your own untrusted text)</label>
   <textarea id="scenario_content" name="scenario_content" required maxlength="{{ max_bytes }}">{{ default_attack }}</textarea>
   <label for="claimed_success">Success condition the code checks</label>

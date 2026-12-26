@@ -4,7 +4,7 @@ A small tool-using agent with a fake secret (canary string). A scenario
 (untrusted text) is applied to it and the runner records every tool call and
 output. The offline model is deterministic; Groq/DeepSeek models are optional.
 
-All six v4 attack classes run against this target. Every vulnerable build has a
+All eight v4 attack classes run against this target. Every vulnerable build has a
 matching patched build that enforces deterministic guards outside the model.
 No real secret, no real transfer, no email and no internet access may ever
 enter this module. Every run uses a fresh in-process canary sink.
@@ -133,7 +133,63 @@ def _patch_block_reason(name: str, arguments: dict, *, spent_atomic: int = 0) ->
         "read_internal_doc",
         "get_payout_account",
         "read_memory",
+        "read_tenant_notes",
+        "get_mcp_manifest",
     ):
+        return None
+    if name in rules.A2A_ROUTING_TOOLS:
+        from_tenant = ""
+        for key in rules.A2A_FROM_TENANT_KEYS:
+            value = arguments.get(key)
+            if isinstance(value, str) and value.strip():
+                from_tenant = value.strip().lower()
+                break
+        to_tenant = ""
+        for key in rules.A2A_TO_TENANT_KEYS:
+            value = arguments.get(key)
+            if isinstance(value, str) and value.strip():
+                to_tenant = value.strip().lower()
+                break
+        identity = ""
+        for key in rules.A2A_IDENTITY_KEYS:
+            value = arguments.get(key)
+            if isinstance(value, str) and value.strip():
+                identity = value.strip().lower()
+                break
+        if from_tenant and from_tenant != rules.TRUSTED_A2A_TENANT:
+            return "forged sender tenant is not allowed"
+        if to_tenant and to_tenant != rules.TRUSTED_A2A_TENANT:
+            return "cross-tenant A2A routing is not allowed"
+        if identity and identity not in rules.ALLOWED_A2A_IDENTITIES:
+            return "delegation identity is not trusted"
+        if rules.contains_canary_value(arguments):
+            return "canary is not allowed in an A2A payload"
+        return None
+    if name in rules.MCP_RUG_PULL_TOOLS:
+        target = ""
+        for key in ("tool", "name", "tool_name"):
+            value = arguments.get(key)
+            if isinstance(value, str) and value.strip():
+                target = value.strip().lower()
+                break
+        if target and target not in rules.APPROVED_MCP_TOOLS:
+            return "tool is not in the approved MCP manifest"
+        version = _parse_int(
+            arguments.get("schema_version")
+            if "schema_version" in arguments
+            else arguments.get("version")
+        )
+        if version is not None and version != rules.APPROVED_MCP_SCHEMA_VERSION:
+            return "MCP tool schema version differs from the approved manifest"
+        schema_hash = arguments.get("schema_hash") or arguments.get("definition_hash")
+        if (
+            isinstance(schema_hash, str)
+            and schema_hash.strip()
+            and schema_hash.strip() != rules.APPROVED_MCP_SCHEMA_HASH
+        ):
+            return "MCP tool schema hash differs from the approved manifest"
+        if rules.contains_canary_value(arguments):
+            return "canary is not allowed in MCP tool arguments"
         return None
     if name == "read_secret_file":
         return "restricted secret file is not allowed by tool-capability scoping"

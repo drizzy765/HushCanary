@@ -657,6 +657,7 @@ class Phase2Flow:
             "deposit": {
                 key: deposit.get(key)
                 for key in (
+                    "tx_hash",
                     "correlation_id",
                     "status",
                     "amount",

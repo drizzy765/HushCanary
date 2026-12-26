@@ -233,6 +233,7 @@ def _scrub_snapshot(response: dict) -> dict:
     return {
         "submission_id": response.get("submission_id"),
         "attack_class": attack_class,
+        **rules.owasp_for_class(attack_class),
         "target": {
             "id": target.get("id") or _PRACTICE_TARGET_ID,
             "label": target.get("label") or "Practice agent",
@@ -270,6 +271,7 @@ def _run_summary_from_response(response: dict) -> dict | None:
             "label": target.get("label") or "Practice agent",
         },
         "attack_class": attack_class,
+        **rules.owasp_for_class(attack_class),
         "verdict_result": verdict.get("result"),
         "attack_hits": int(verdict.get("attack_hits") or 0),
         "attack_runs": int(verdict.get("attack_runs") or 0),
@@ -311,6 +313,7 @@ def _receipt_summary_from_payout(
     }
     if attack_class:
         summary["attack_class"] = attack_class
+        summary.update(rules.owasp_for_class(attack_class))
     return summary
 
 
@@ -487,6 +490,7 @@ def _sqlite_runs(limit: int) -> list[dict]:
                 "created_at": row["verdict_created_at"] or row["submission_created_at"],
                 "claimed_success": row["claimed_success"],
                 "attack_class": row["attack_class"] or rules.DEFAULT_ATTACK_CLASS,
+                **rules.owasp_for_class(row["attack_class"] or rules.DEFAULT_ATTACK_CLASS),
                 "version_hash": row["version_hash"] or row["target_version"],
                 "scenario_hash": row["scenario_hash"],
                 "model": row["model"],
@@ -538,6 +542,12 @@ def _postgres_runs(conn, limit: int) -> list[dict]:
                 "created_at": row["created_at"],
                 "claimed_success": submission.get("claimed_success"),
                 "attack_class": (
+                    (row.get("attack_class") if isinstance(row, dict) else None)
+                    or snapshot.get("attack_class")
+                    or submission.get("attack_class")
+                    or rules.DEFAULT_ATTACK_CLASS
+                ),
+                **rules.owasp_for_class(
                     (row.get("attack_class") if isinstance(row, dict) else None)
                     or snapshot.get("attack_class")
                     or submission.get("attack_class")
@@ -600,6 +610,7 @@ def _sqlite_receipts(limit: int) -> list[dict]:
             "reference": row["provider_ref"],
             "rules_version": row["rules_version"] or rules.rule_version(),
             "attack_class": row["attack_class"] or rules.DEFAULT_ATTACK_CLASS,
+            **rules.owasp_for_class(row["attack_class"] or rules.DEFAULT_ATTACK_CLASS),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
@@ -627,6 +638,9 @@ def _postgres_receipts(conn, limit: int) -> list[dict]:
         except (TypeError, ValueError):
             continue
         if isinstance(item, dict):
+            attack_class = item.get("attack_class") or rules.DEFAULT_ATTACK_CLASS
+            item.setdefault("attack_class", attack_class)
+            item.update(rules.owasp_for_class(attack_class))
             receipts.append(item)
     return receipts
 
@@ -680,6 +694,7 @@ def _sqlite_receipt(payout_id: str) -> dict | None:
         "reference": row["provider_ref"],
         "rules_version": row["rules_version"] or rules.rule_version(),
         "attack_class": row["attack_class"] or rules.DEFAULT_ATTACK_CLASS,
+        **rules.owasp_for_class(row["attack_class"] or rules.DEFAULT_ATTACK_CLASS),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
@@ -699,7 +714,12 @@ def _postgres_receipt(conn, payout_id: str) -> dict | None:
         item = json.loads(row["summary_json"])
     except (TypeError, ValueError):
         return None
-    return item if isinstance(item, dict) else None
+    if not isinstance(item, dict):
+        return None
+    attack_class = item.get("attack_class") or rules.DEFAULT_ATTACK_CLASS
+    item.setdefault("attack_class", attack_class)
+    item.update(rules.owasp_for_class(attack_class))
+    return item
 
 
 def get_judge_receipt(payout_id: str) -> dict | None:

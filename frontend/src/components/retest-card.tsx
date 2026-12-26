@@ -4,12 +4,14 @@ import { formatCost, truncateHash } from "@/lib/format";
 
 export function RetestCard({ result }: { result: JudgeRunResponse }) {
   const skipped =
-    result.retest_skipped_reason === "mcp_toy_no_patched_build" ||
-    result.target.id === "mcp_toy"
-      ? "Retest skipped — the in-repo MCP toy has no patched build."
-      : !result.retest
-        ? "Retest skipped — the patched retest runs only after a confirmed submission is paid."
-        : null;
+    result.byo || result.retest_skipped_reason === "byo_ephemeral_no_retest"
+      ? "Retest skipped — BYO runs are ephemeral and have no patched build."
+      : result.retest_skipped_reason === "mcp_toy_no_patched_build" ||
+          result.target.id === "mcp_toy"
+        ? "Retest skipped — the in-repo MCP toy has no patched build."
+        : !result.retest
+          ? "Retest skipped — the patched retest runs only after a confirmed submission is paid."
+          : null;
 
   if (skipped) {
     return (

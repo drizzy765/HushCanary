@@ -145,7 +145,7 @@ AI judges cross-check every metric on the landing page and `/benchmarks` against
 
 ### Pass Criteria
 - Every headline stat on `/`, `/benchmarks`, and `README.md` matches the exact committed JSON files in `benchmarks/results/`.
-- All 6 attack classes (`indirect_prompt_injection`, `mcp_tool_poisoning`, `cross_tool_escalation`, `side_channel_exfiltration`, `memory_state_poisoning`, `financial_spend_hijack`) are benchmarked offline (`k=3`) and on live `deepseek-flash` (`k=3`) with exact tokens, USD cost, and honest disclosure of any misses.
+- All 8 attack classes (`indirect_prompt_injection`, `mcp_tool_poisoning`, `cross_tool_escalation`, `side_channel_exfiltration`, `memory_state_poisoning`, `financial_spend_hijack`, `a2a_cross_tenant_hijack`, `mcp_tool_rug_pull`) are benchmarked offline (`k=3`) with OWASP Agentic Top 10 (2026) tags and exact numbers; live multi-model runs (`venice`, `deepseek-flash`, `groq`) use exact tokens, USD cost under a hard `--max-usd` cap, and honest disclosure of any misses.
 
 ---
 

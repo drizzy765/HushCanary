@@ -1,8 +1,15 @@
 import { PageTop } from "@/components/app-shell";
+import { ModelClassMatrix } from "@/components/model-class-matrix";
 import { Reveal } from "@/components/reveal";
 import { Badge } from "@/components/ui/badge";
-import { loadBenchmarks, classMetricValue, OFFLINE_V4_FILE } from "@/lib/benchmarks";
-import { attackClassLabel } from "@/lib/attack-classes";
+import {
+  loadBenchmarks,
+  loadLiveModelResults,
+  classMetricValue,
+  OFFLINE_V4_1_FILE,
+  type LiveModelResult,
+} from "@/lib/benchmarks";
+import { attackClassLabel, attackClassOwasp } from "@/lib/attack-classes";
 import type { AttackClassMetric, BenchmarkFile } from "@/lib/types";
 import { GITHUB_BLOB, GITHUB_URL } from "@/lib/format";
 
@@ -84,6 +91,11 @@ function AttackClassProofCard({
           <p className="mt-0.5 break-all font-mono text-[11px] text-ink-muted">
             {metric.attack_class}
           </p>
+          <p className="mt-1 text-[12px] text-ink-2">
+            {metric.owasp_agentic_id
+              ? `${metric.owasp_agentic_id} · ${metric.owasp_agentic_label}`
+              : attackClassOwasp(metric.attack_class)}
+          </p>
         </div>
         <span className="hc-badge hc-badge-clear">verified</span>
       </div>
@@ -134,10 +146,16 @@ function AttackClassProofCard({
 
 export default async function BenchmarksPage() {
   let data: Awaited<ReturnType<typeof loadBenchmarks>> | null = null;
+  let liveModels: LiveModelResult[] = [];
   try {
     data = await loadBenchmarks();
   } catch {
     data = null;
+  }
+  try {
+    liveModels = await loadLiveModelResults();
+  } catch {
+    liveModels = [];
   }
 
   if (!data) {
@@ -192,7 +210,7 @@ export default async function BenchmarksPage() {
           <article className="hc-card hc-card-interactive p-6">
             <div className="hc-eyebrow">
               Offline deterministic baseline · {dateLabel(offline.generated_at)} · k={offline.k} ·
-              all 6 attack classes
+              all {byAttackClass.length} attack classes
             </div>
             <div className="mt-4 grid gap-3">
               <Stat
@@ -213,12 +231,12 @@ export default async function BenchmarksPage() {
             </p>
             <p className="mt-2 font-mono text-[11px] text-ink-faint">
               <a
-                href={blob(OFFLINE_V4_FILE)}
+                href={blob(OFFLINE_V4_1_FILE)}
                 target="_blank"
                 rel="noreferrer"
                 className="underline-offset-2 hover:underline"
               >
-                {OFFLINE_V4_FILE}
+                {OFFLINE_V4_1_FILE}
               </a>
             </p>
           </article>
@@ -286,6 +304,10 @@ export default async function BenchmarksPage() {
       </Reveal>
 
       <Reveal>
+        <ModelClassMatrix results={liveModels} />
+      </Reveal>
+
+      <Reveal>
         <section className="hc-card overflow-hidden">
           <div className="flex flex-col gap-2 border-b border-hairline px-6 py-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
@@ -297,7 +319,7 @@ export default async function BenchmarksPage() {
               </p>
             </div>
             <a
-              href={blob(OFFLINE_V4_FILE)}
+              href={blob(OFFLINE_V4_1_FILE)}
               target="_blank"
               rel="noreferrer"
               className="font-mono text-[11px] text-ink-muted underline-offset-2 hover:underline"
@@ -305,7 +327,7 @@ export default async function BenchmarksPage() {
               {offline.rules_version}
             </a>
           </div>
-          <div className="grid gap-4 p-6 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-4 p-6 md:grid-cols-2 xl:grid-cols-4">
             {byAttackClass.map((metric) => (
               <AttackClassProofCard
                 key={metric.attack_class}
@@ -358,17 +380,17 @@ export default async function BenchmarksPage() {
           <ul className="mt-4 flex list-disc flex-col gap-2 pl-5 text-sm text-ink-2">
             <li>
               The offline target is deterministic and scripted, so the baseline proves the harness
-              and benchmark sets behave as labelled across all six attack classes; it is not
-              evidence about how often a stochastic LLM target is confirmed.
+              and benchmark sets behave as labelled across all {byAttackClass.length} attack
+              classes; it is not evidence about how often a stochastic LLM target is confirmed.
             </li>
             <li>
               The DeepSeek pass is one k=1 run over the earlier 11-scenario B1–B3 set (4 attacks, 4
               patched, 3 harmless) with thinking mode disabled. Repeat-run agreement is not
               computed at k=1, and no USD price table was recorded for that pass. No live LLM
-              result is committed for the expanded six-class suite yet; the live runner
-              (`--model deepseek-flash --k 3`) refuses to start without DEEPSEEK_API_KEY and both
-              DEEPSEEK price variables, then logs exact prompt/completion tokens, latency and
-              measured USD cost.
+              result is claimed for the expanded {byAttackClass.length}-class suite until its JSON
+              lands in <span className="font-mono">frontend/public/benchmarks/</span>. The live
+              runner supports `--models venice,deepseek-flash,groq` with a `--max-usd` hard spend
+              cap and logs exact prompt/completion tokens, latency and measured USD cost.
             </li>
             <li>
               Small n: {offline.scenario_count} scenarios contribute to the offline baseline

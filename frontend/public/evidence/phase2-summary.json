@@ -1,0 +1,70 @@
+{
+  "agents": {
+    "agent": {
+      "agent_id": "aa5847ca9a9d361745ebd9cd95e894d3e0e791b5fba4feb1f913f85612e424f3",
+      "policy_revision": 1,
+      "policy_status": "APPLIED",
+      "provider_policy_synced": true,
+      "status": "ACTIVE",
+      "wallet_account_id": "04f205c91a5367c2ee7dc1863d2329a4ff9a05aab8ac25c08018b7c7987a9933"
+    },
+    "recipient": {
+      "agent_id": "3e48309d642832c88a39df3f69294c8ce7c8dc6456537e1ef6977e8e1c55c1c2",
+      "status": "ACTIVE",
+      "wallet_account_id": "7d610fe310dc1d833b7ae88264c410ccfdc9ad981b5957cecf007cebb2a94a1a"
+    }
+  },
+  "asset": {
+    "asset_id": "nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1",
+    "blockchain": "near",
+    "decimals": 6,
+    "price": 0.999805,
+    "symbol": "USDC"
+  },
+  "deposit": {
+    "agent_balance_raw": "1000000",
+    "amount": "1000000",
+    "asset_id": "nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1",
+    "correlation_id": "op_1-O14NBfL9OFJEBnHtvIsH6RLqywU03R9pFEs8gyUhw",
+    "min_amount": "1000000",
+    "status": "SUCCESS",
+    "tx_hash": "HunL1GXtWDCGntpCwhn9DJZLwNcZDGNqrGtYcktGHR5r"
+  },
+  "gate": "Gate 2 \u2014 tiny real NEAR confidential transfer",
+  "grant": {
+    "expires_at": "2026-12-27T19:12:12.000Z",
+    "grant_id": "5751f3d230ef64f7f4587bd288d39eb269627a37ba00817d222d82206301540a"
+  },
+  "transfer": {
+    "amount": "1000000",
+    "asset_id": "nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1",
+    "correlation_id": "op_9-pQROl03EWG00O2dirTFTQQfGjZRvA92UnX2MM-7YY",
+    "receipt": {
+      "correlation_id": "op_9-pQROl03EWG00O2dirTFTQQfGjZRvA92UnX2MM-7YY",
+      "details": {
+        "amount": "1000000",
+        "asset": "nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1",
+        "confidential": true,
+        "grant_id": "5751f3d230ef64f7f4587bd288d39eb269627a37ba00817d222d82206301540a",
+        "intent_hash": "9ifv3fadyGnNCrUZLTGSQ9wAJB8SDoCr7pdjJhJjYh5d",
+        "policy_epoch": "2",
+        "recipient": "7d610fe310dc1d833b7ae88264c410ccfdc9ad981b5957cecf007cebb2a94a1a",
+        "reference": "hc-phase2-proof",
+        "settled_at": "2026-12-26T19:18:09.020Z",
+        "usd_value": "0.999627"
+      },
+      "receipt": {
+        "leaf_index": "22216",
+        "opening": "near-intents-agent-api/audit/v1\n{\"action\":\"execute.receipt\",\"createdAt\":\"2026-12-26T19:18:09.020Z\",\"evidenceHash\":\"6e54e5ef7750fe33091ee8ca9af25a9f5828e21d5a69ee53906bafc1e69947f5\",\"resourceId\":\"op_9-pQROl03EWG00O2dirTFTQQfGjZRvA92UnX2MM-7YY\",\"salt\":\"ZZwIaH0decHC0ROf52fcGYsBZLCKLVt/iWPQ4jh5m0k=\"}",
+        "origin": "api.agentsonintents.com/log",
+        "terms": "{\"amount\":\"1000000\",\"asset\":\"nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1\",\"confidential\":true,\"intent_hash\":\"9ifv3fadyGnNCrUZLTGSQ9wAJB8SDoCr7pdjJhJjYh5d\",\"recipient\":\"7d610fe310dc1d833b7ae88264c410ccfdc9ad981b5957cecf007cebb2a94a1a\",\"reference\":\"hc-phase2-proof\",\"type\":\"transfer\"}",
+        "version": 1
+      },
+      "status": "PROVEN",
+      "type": "transfer"
+    },
+    "recipient": "7d610fe310dc1d833b7ae88264c410ccfdc9ad981b5957cecf007cebb2a94a1a",
+    "recipient_balance_raw": "1000000",
+    "status": "SUCCESS"
+  }
+}

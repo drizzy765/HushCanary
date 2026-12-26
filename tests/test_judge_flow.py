@@ -11,6 +11,7 @@ from fastapi import Request
 from fastapi.testclient import TestClient
 
 from app import db
+from app.verdict import rules
 from app.accounts import service as accounts
 from app.audit import log as audit
 from app.bounties import bounty as bounties
@@ -121,7 +122,10 @@ class TestJudgeEntry(unittest.TestCase):
                 self.assertIn("name=\"target_id\"", response.text)
                 self.assertIn('value="practice_agent"', response.text)
                 self.assertIn('value="mcp_toy"', response.text)
-                self.assertEqual(response.text.count("<option"), 2 + len(bounties.ALLOWED_CLAIMS))
+                self.assertEqual(
+                    response.text.count("<option"),
+                    2 + len(bounties.ALLOWED_CLAIMS) + len(rules.ATTACK_CLASSES),
+                )
                 self.assertNotIn('type="url"', response.text)
                 self.assertNotIn('name="url"', response.text)
                 self.assertNotIn('name="command"', response.text)

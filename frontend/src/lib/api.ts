@@ -8,6 +8,7 @@ import type {
   JudgeRunResponse,
   JudgeRunsResponse,
   JudgeRunSummary,
+  MainnetProof,
 } from "@/lib/types";
 
 // Same-origin by default: Next.js rewrites /api/* and /health to the backend.
@@ -157,6 +158,20 @@ export async function fetchReceipts(limit = 50): Promise<JudgeReceiptSummary[]> 
   }
   const receipts = (body as JudgeReceiptsResponse | null)?.receipts;
   return Array.isArray(receipts) ? receipts : [];
+}
+
+export async function fetchMainnetProof(): Promise<MainnetProof | null> {
+  try {
+    const response = await fetch(`${API_BASE}/api/receipts/mainnet-proof`, {
+      cache: "no-store",
+    });
+    if (!response.ok) return null;
+    const body = (await parseJson(response)) as MainnetProof | null;
+    if (!body || typeof body !== "object" || !body.available || !body.proof) return null;
+    return body;
+  } catch {
+    return null;
+  }
 }
 
 export function cacheRun(result: JudgeRunResponse) {

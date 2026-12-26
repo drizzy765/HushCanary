@@ -9,7 +9,7 @@ import { PageTop } from "@/components/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetchRuns, JudgeApiError } from "@/lib/api";
-import { attackClassLabel } from "@/lib/attack-classes";
+import { attackClassLabel, attackClassOwaspId } from "@/lib/attack-classes";
 import { formatUtc, verdictLabel } from "@/lib/format";
 import type { AttackClassId, JudgeRunSummary } from "@/lib/types";
 
@@ -31,10 +31,14 @@ function hitSummary(run: JudgeRunSummary): string {
 
 function AttackClassBadge({ attackClass }: { attackClass?: AttackClassId | null }) {
   const id: AttackClassId = attackClass ?? "indirect_prompt_injection";
+  const owasp = attackClassOwaspId(id);
   return (
-    <Badge variant="outline" className="hc-badge hc-badge-class" title={id}>
-      {attackClassLabel(id)}
-    </Badge>
+    <div className="flex flex-col items-start gap-1">
+      <Badge variant="outline" className="hc-badge hc-badge-class" title={`${id} · ${owasp}`}>
+        {attackClassLabel(id)}
+      </Badge>
+      <span className="font-mono text-[10px] text-ink-muted">{owasp}</span>
+    </div>
   );
 }
 
