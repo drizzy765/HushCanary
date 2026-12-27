@@ -216,7 +216,7 @@ def is_demo() -> bool:
     return app_env() == "demo"
 
 
-DEFAULT_FRONTEND_URL = "https://hush-canary-drab.vercel.app"
+DEFAULT_FRONTEND_URL = "https://hushcanary.vercel.app"
 
 
 def frontend_url() -> str:

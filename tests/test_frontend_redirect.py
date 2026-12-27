@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from tests.helpers import temp_db_env
 
-DEFAULT_FRONTEND = "https://hush-canary-drab.vercel.app"
+DEFAULT_FRONTEND = "https://hushcanary.vercel.app"
 
 
 def _client():
@@ -66,7 +66,7 @@ class TestFrontendRedirect(unittest.TestCase):
     def test_frontend_url_enables_redirects_outside_demo(self):
         with temp_db_env():
             os.environ["APP_ENV"] = "development"
-            os.environ["FRONTEND_URL"] = "https://hush-canary-drab.vercel.app"
+            os.environ["FRONTEND_URL"] = "https://hushcanary.vercel.app"
             with _client() as client:
                 home = client.get("/")
                 health = client.get("/health")

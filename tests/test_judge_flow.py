@@ -168,7 +168,7 @@ class TestJudgeRun(unittest.TestCase):
                 self.assertEqual(page.status_code, 302)
                 self.assertEqual(
                     page.headers["location"],
-                    "https://hush-canary-drab.vercel.app/judge",
+                    "https://hushcanary.vercel.app/judge",
                 )
                 posted = client.post(
                     "/api/judge/run",
