@@ -19,9 +19,9 @@ _Landing_ — hero + mainnet proof strip · _Live Judge_ — BYO-Target Harness 
 
 | Surface | Link | What you get |
 |---|---|---|
-| **Live App** | [hush-canary-drab.vercel.app](https://hush-canary-drab.vercel.app) | Landing proof strip, live judge, ledgers and benchmark proof |
-| **Verified NEAR Mainnet Proof** | [hush-canary-drab.vercel.app/receipts](https://hush-canary-drab.vercel.app/receipts) | Real `$1.00` USDC confidential transfer, `PROVEN` payer-less audit receipt, copyable hashes |
-| **Interactive Judge** | [hush-canary-drab.vercel.app/judge](https://hush-canary-drab.vercel.app/judge) | Run an attack class against the practice agent / MCP toy / BYO API — **no wallet required** |
+| **Live App** | [hushcanary.vercel.app](https://hushcanary.vercel.app) | Landing proof strip, live judge, ledgers and benchmark proof |
+| **Verified NEAR Mainnet Proof** | [hushcanary.vercel.app/receipts](https://hushcanary.vercel.app/receipts) | Real `$1.00` USDC confidential transfer, `PROVEN` payer-less audit receipt, copyable hashes |
+| **Interactive Judge** | [hushcanary.vercel.app/judge](https://hushcanary.vercel.app/judge) | Run an attack class against the practice agent / MCP toy / BYO API — **no wallet required** |
 
 ### 60-second local quickstart
 
@@ -250,7 +250,7 @@ HTTPS is required; private/loopback/link-local/metadata IPs are rejected; plain 
 
 `render.yaml` is a Render free web service (`plan: free`) built from the Dockerfile with `APP_ENV=demo`. There is no persistent disk: the filesystem is **ephemeral** and SQLite is wiped on redeploy, restart, or when the service spins down. A free service spins down after **15 minutes** without inbound traffic and takes about a minute to wake. On startup the demo seeds the judge owner, finder and one `TEST_HELD` bounty so `/judge` still runs on an empty disk.
 
-Render serves the backend at `https://hushcanary.onrender.com` (its root returns `302` → Vercel). Point a free **UptimeRobot** monitor at `https://hushcanary.onrender.com/health` so judges are less likely to hit a sleeping instance. On the demo host `/health` returns `{"status":"ok","stage":"demo"}`. `DEMO_TRUST_PROXY=1` makes `/judge` rate-limit the last `X-Forwarded-For` hop appended by Render; leave it off for direct local access. Gate 2 evidence is read-only at `/api/receipts/mainnet-proof`; `PAYOUT_RAIL=near` is not enabled on the demo host.
+Render serves the backend at `https://hushcanary.onrender.com` (its root returns `302` → [`https://hushcanary.vercel.app/`](https://hushcanary.vercel.app/)). Point a free **UptimeRobot** monitor at `https://hushcanary.onrender.com/health` so judges are less likely to hit a sleeping instance. On the demo host `/health` returns `{"status":"ok","stage":"demo"}`. `DEMO_TRUST_PROXY=1` makes `/judge` rate-limit the last `X-Forwarded-For` hop appended by Render; leave it off for direct local access. Gate 2 evidence is read-only at `/api/receipts/mainnet-proof`; `PAYOUT_RAIL=near` is not enabled on the demo host.
 
 ## Setup and verification
 
