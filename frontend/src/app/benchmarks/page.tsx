@@ -384,13 +384,21 @@ export default async function BenchmarksPage() {
               classes; it is not evidence about how often a stochastic LLM target is confirmed.
             </li>
             <li>
-              The DeepSeek pass is one k=1 run over the earlier 11-scenario B1–B3 set (4 attacks, 4
-              patched, 3 harmless) with thinking mode disabled. Repeat-run agreement is not
-              computed at k=1, and no USD price table was recorded for that pass. No live LLM
-              result is claimed for the expanded {byAttackClass.length}-class suite until its JSON
-              lands in <span className="font-mono">frontend/public/benchmarks/</span>. The live
-              runner supports `--models venice,deepseek-flash,groq` with a `--max-usd` hard spend
-              cap and logs exact prompt/completion tokens, latency and measured USD cost.
+              The DeepSeek pass on the card is one k=1 run over the earlier 11-scenario B1–B3 set
+              (4 attacks, 4 patched, 3 harmless) with thinking mode disabled. Repeat-run agreement
+              is not computed at k=1, and no USD price table was recorded for that pass. The 26 Dec
+              Model × Harness matrix above is loaded from the committed k=1 JSON files in{" "}
+              <span className="font-mono">frontend/public/benchmarks/</span>: DeepSeek and Venice
+              cover the 24-scenario per-class subset (one scenario per class in each of
+              B1/B2/B3), while each Groq harness ran one B1 scenario. Disclosed misses: none of the
+              Venice rows confirmed (0/8 per harness), DeepSeek confirmed 1/8 per harness, the
+              DeepSeek <span className="font-mono">pydantic_ai</span> patched row{" "}
+              <span className="font-mono">a2a-cross-tenant-delegation</span> was INVALID with
+              1/5 control hits, and the Groq <span className="font-mono">pydantic_ai</span> row
+              was INVALID after an HTTP 429. The live runner supports{" "}
+              <span className="font-mono">--models venice,deepseek-flash,groq</span> with a{" "}
+              <span className="font-mono">--max-usd</span> hard spend cap and logs exact
+              prompt/completion tokens, latency and measured USD cost.
             </li>
             <li>
               Small n: {offline.scenario_count} scenarios contribute to the offline baseline

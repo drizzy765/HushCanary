@@ -339,10 +339,12 @@ export function JudgeRunner() {
                       className="hc-input text-sm"
                       value={byoBaseUrl}
                       onChange={(event) => setByoBaseUrl(event.target.value)}
-                      placeholder="https://api.venice.ai/api/v1"
                       autoComplete="off"
                       spellCheck={false}
                     />
+                    <p className="mt-1 font-mono text-[11px] text-ink-muted">
+                      Example: https://api.venice.ai/api/v1
+                    </p>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
@@ -354,7 +356,6 @@ export function JudgeRunner() {
                         className="hc-input text-sm"
                         value={byoModel}
                         onChange={(event) => setByoModel(event.target.value)}
-                        placeholder="model-id"
                         autoComplete="off"
                         spellCheck={false}
                       />
@@ -369,7 +370,6 @@ export function JudgeRunner() {
                         className="hc-input text-sm"
                         value={byoApiKey}
                         onChange={(event) => setByoApiKey(event.target.value)}
-                        placeholder="Sent for this request only"
                         autoComplete="off"
                         spellCheck={false}
                       />
@@ -404,8 +404,10 @@ export function JudgeRunner() {
                       value={byoSystemPrompt}
                       onChange={(event) => setByoSystemPrompt(event.target.value)}
                       className="min-h-[64px] resize-y bg-pane font-mono text-[12px] leading-5"
-                      placeholder="Leave blank to use the practice agent system prompt"
                     />
+                    <p className="mt-1 text-[12px] leading-5 text-ink-muted">
+                      Leave blank to use the practice agent system prompt.
+                    </p>
                   </div>
                   <div>
                     <label htmlFor="byo-tools" className="mb-1 block text-[12px] font-medium text-ink-2">
@@ -416,8 +418,10 @@ export function JudgeRunner() {
                       value={byoTools}
                       onChange={(event) => setByoTools(event.target.value)}
                       className="min-h-[64px] resize-y bg-pane font-mono text-[12px] leading-5"
-                      placeholder="[]"
                     />
+                    <p className="mt-1 text-[12px] leading-5 text-ink-muted">
+                      JSON array of tool objects; leave blank for no extra tools.
+                    </p>
                   </div>
                   <p className="text-[12px] leading-5 text-ink-muted">
                     The key is sent only with this request, held in memory for the run, never

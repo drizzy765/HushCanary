@@ -4,7 +4,7 @@ Run with::
 
     python -m app.mcp_server
 
-Exposes six tools so Cursor, Claude Code, Codex and Windsurf can call the
+Exposes six tools so Cursor, Claude Code, Claude Desktop, Codex and Windsurf can call the
 deterministic 5+5 judge directly from an IDE:
 
     hushcanary_list_attack_classes

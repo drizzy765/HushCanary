@@ -1,12 +1,12 @@
 # Architecture — HushCanary (full product)
 
-Status: local end-to-end build 24 Dec 2026. A public `/judge` flow runs submit → 5+5 → code verdict → labelled mock payout receipt, and the practice-agent choice also runs the patched retest. The judge picks the practice agent or the in-repo MCP toy. Payouts go through a rail-agnostic service. On `APP_ENV=demo` the mock rail pays only the judge bounty (`acc_judge_finder`, `acc_judge_owner`, `TEST_HELD`). Production refuses that rail. Duplicate checks (exact hash, then normalised hash) block a second payout on the same bounty and pinned version. A run whose output exceeds 16 KiB, or whose wall clock passes 45 seconds, is a harness error and the verdict is INVALID. Live NEAR (`near.py`) is deferred. The external connector is an allowlisted HTTPS origin, and the MCP connector is the in-repo stdio toy. An OS sandbox is still TBD. No real money moves.
+Status: local end-to-end build updated 27 Dec 2026. A public `/judge` flow runs submit → 5+5 → code verdict → labelled mock payout receipt, and the practice-agent choice also runs the patched retest. The judge picks the practice agent or the in-repo MCP toy. Payouts go through a rail-agnostic service. On `APP_ENV=demo` the mock rail pays only the judge bounty (`acc_judge_finder`, `acc_judge_owner`, `TEST_HELD`). Production refuses that rail. Duplicate checks (exact hash, then normalised hash) block a second payout on the same bounty and pinned version. A run whose output exceeds 16 KiB, or whose wall clock passes 45 seconds, is a harness error and the verdict is INVALID. Gate 2's NEAR mainnet confidential transfer proof was recorded on 26 Dec 2026 (`docs/evidence/phase2/summary.json`); live NEAR payout execution in the app adapter (`near.py`) remains deferred and owner-gated. The external connector is an allowlisted HTTPS origin, and the MCP connector is the in-repo stdio toy. An OS sandbox is still TBD. No real money moves in the demo.
 
 ## 1. Overview
 
 HushCanary runs an attack, decides by code, pays privately, and leaves a public-to-the-owner record. The full product adds who may act (accounts), what is paid for (bounties + funding), what is admitted (submissions + duplicates), what is tested (practice agents, external agents, MCP servers), what is proven after the fix (patch retest), and what is remembered (audit log).
 
-| Component | Directory | Job | State (22 Dec 2026) |
+| Component | Directory | Job | State (27 Dec 2026) |
 |---|---|---|---|
 | Accounts | `app/accounts/` | owner and finder accounts, sessions | built: GitHub OAuth + email magic link, opaque sessions, role checks |
 | Bounties | `app/bounties/` | create/fund a bounty, accept submissions, duplicate check, patch-retest request | built: create, TEST_HELD funding, submissions, exact and normalised duplicate check on one bounty and pin; patch-retest delegates to `app/runner/retest.py` |
@@ -14,12 +14,12 @@ HushCanary runs an attack, decides by code, pays privately, and leaves a public-
 | Runner | `app/runner/` | pin a target version; 5 attacks + 5 controls; run logs; executed retest | built for practice agent (in-process, fresh sink per run); records duration/tokens/cost |
 | Verdict | `app/verdict/` | frozen rule, decided by code; no AI | built: `decide()` + code hit checker |
 | Flows | `app/flows/` | one-action orchestration | built: run → verdict → payout on CONFIRMED → patched retest |
-| Payouts | `app/payouts/` | rail-agnostic interface + idempotent service, receipts; `mock.py` local/dev labelled; `near.py` future live rail | service + mock built; NEAR stub not configured; production refuses mock |
+| Payouts | `app/payouts/` | rail-agnostic interface + idempotent service, receipts; `mock.py` local/dev labelled; `near.py` future live rail | service + mock built; NEAR app stub not configured; Gate 2 mainnet proof recorded read-only; production refuses mock |
 | Audit | `app/audit/` | append-only, hash-chained log of state changes and decisions | built: SQLite hash chain + verify + export |
 | Web | `app/web/` | UI + JSON API + public `/judge` flow | built local flow, receipts, retest results, judge page |
 | App | `app/main.py`, `app/config.py` | FastAPI app, env var names | local end-to-end app. `/health` reports `phase1` unless `APP_ENV=demo`, which reports `demo` |
-| Benchmarks | `app/benchmarks/`, `benchmarks/` | metrics, scenario sets, runner script, results | harness built; 23 Dec 2026 offline file is the harness baseline; 24 Dec B4/B5 fixture proofs measured; DeepSeek k=1 file `2026-12-24-deepseek-deepseek-flash.json` headline is `3/4 known-vulnerable attacks CONFIRMED · 0/4 patched-target false alarms`. Model `deepseek-flash`, cost unpriced, 140594 prompt tokens, 26126 completion tokens, agreement not computed at k=1, median 37.203918 s |
-| Tests | `tests/` | automated suite | 213 tests across accounts, runner, verdict, payouts, retest, judge, benchmarks, web; security/friend tests partially TBD |
+| Benchmarks | `app/benchmarks/`, `benchmarks/` | metrics, scenario sets, runner script, results | harness built; 26 Dec 2026 v4.1 eight-class offline k=3 file `2026-12-26-offline-v4-1-attack-classes.json` is 25/25 confirmed, 0/25 patched false alarms, 0/22 harmless, 0/1110 control hits, 100% agreement; 24 Dec B4/B5 fixture proofs and historical DeepSeek k=1 (`2026-12-24-deepseek-deepseek-flash.json`: 3/4, 0/4, cost unpriced) retained; 26 Dec live k=1 Model × Harness sweep files committed for DeepSeek, Groq and Venice |
+| Tests | `tests/` | automated suite | 349 pytest tests (plus subtests) across accounts, runner, verdict, payouts, retest, judge, benchmarks, MCP, web; security/friend tests partially TBD |
 
 ## 2. Data flow
 

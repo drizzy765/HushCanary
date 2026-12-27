@@ -4,7 +4,8 @@ Accounts, test-funded bounties, private submissions, 5+5 practice-agent runs,
 the code-decided verdict, an executed patch retest, duplicate checks, a clearly
 labelled mock payout receipt (local development only) and the hash-chained audit log.
 
-Live NEAR payouts are deferred.
+Live NEAR payout execution in the app adapter is deferred; the recorded Gate 2
+mainnet proof is read-only at /api/receipts/mainnet-proof.
 """
 from __future__ import annotations
 

@@ -150,6 +150,16 @@ function MainnetProofCard({ data }: { data: MainnetProof }) {
           <div className="hc-eyebrow">Recorded identifiers</div>
           <div className="mt-2">
             <ProofHash label="Deposit tx (NEAR)" value={p.deposit.tx_hash} />
+            {p.deposit.tx_hash ? (
+              <a
+                href={`https://explorer.near.org/transactions/${encodeURIComponent(p.deposit.tx_hash)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="hc-link mt-1 inline-block text-[12px]"
+              >
+                View deposit transaction on NEAR Explorer ↗
+              </a>
+            ) : null}
             <ProofHash
               label="Confidential transfer correlation_id"
               value={p.transfer.correlation_id}
