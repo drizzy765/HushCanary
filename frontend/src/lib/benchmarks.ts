@@ -165,7 +165,7 @@ function buildClassCells(rows: BenchmarkRow[]): Partial<Record<AttackClassId, Li
 
 /**
  * Scan frontend/public/benchmarks at render/build time for live model result
- * files. No placeholder rows are fabricated: only measured files light up.
+ * files. No invented rows are emitted: only measured files light up.
  */
 export async function loadLiveModelResults(): Promise<LiveModelResult[]> {
   const dir = path.join(process.cwd(), "public", "benchmarks");

@@ -133,7 +133,7 @@ export function ModelClassMatrix({ results }: { results: LiveModelResult[] }) {
       <p className="border-t border-hairline px-6 py-3 text-[12px] leading-5 text-ink-muted">
         Cells show attack scenarios CONFIRMED on the vulnerable set, false alarms on the patched
         and harmless sets, and control-run hits, computed from the committed JSON rows for each
-        model × harness pair. No placeholder scores are shown for combinations that have not
+        model × harness pair. No invented scores are shown for combinations that have not
         been run.
       </p>
     </section>

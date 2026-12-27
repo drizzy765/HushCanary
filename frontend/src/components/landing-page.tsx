@@ -22,6 +22,7 @@ const MCP_TOOLS = [
   "hushcanary_run_judge",
   "hushcanary_get_run",
   "hushcanary_get_receipt",
+  "hushcanary_evaluate_byo",
 ];
 
 const MCP_CONFIG = `{
@@ -276,6 +277,55 @@ export function LandingPage({
         </RevealGroup>
       </RevealSection>
 
+      <RevealSection id="privacy">
+        <p className="hc-eyebrow">Confidential payouts</p>
+        <h2 className="hc-section-title mt-3">
+          What stays private · What is public · Why it matters
+        </h2>
+        <div className="mt-8 grid gap-4 md:grid-cols-3">
+          <div className="rounded-evidence border border-hairline bg-pane p-5">
+            <h3 className="text-[16px] font-semibold tracking-[-0.02em] text-ink">
+              What stays private
+            </h3>
+            <p className="mt-2 text-sm leading-6 text-ink-2">
+              The receipt names no payer: <span className="font-mono">Payer: — not named</span>.
+              A confidential NEAR Intents transfer does not publicly link a payout to the bounty
+              owner; the receipt records the transfer metadata and recipient but no payer wallet,
+              owner account or key.
+            </p>
+          </div>
+          <div className="rounded-evidence border border-hairline bg-pane p-5">
+            <h3 className="text-[16px] font-semibold tracking-[-0.02em] text-ink">
+              What is public
+            </h3>
+            <p className="mt-2 text-sm leading-6 text-ink-2">
+              Deposits and withdrawals on public chains stay visible with their amount and time.
+              The receipt hides the link between the deposit and the payout, not the on-ramp or
+              off-ramp itself. Public judge runs and benchmark files stay readable.
+            </p>
+          </div>
+          <div className="rounded-evidence border border-hairline bg-pane p-5">
+            <h3 className="text-[16px] font-semibold tracking-[-0.02em] text-ink">
+              Why it matters
+            </h3>
+            <p className="mt-2 text-sm leading-6 text-ink-2">
+              A public bounty payout can reveal that a target was exploitable and tie the finder
+              to the reward before a fix ships. Confidential settlement lets the finder prove
+              they were paid without naming the payer.
+            </p>
+          </div>
+        </div>
+        <p className="mt-4 max-w-3xl text-[13px] leading-6 text-ink-muted">
+          The public judge demo uses the clearly labelled{" "}
+          <span className="font-mono">MOCK</span> rail — no real funds move. The recorded NEAR
+          mainnet transfer is separate read-only evidence on{" "}
+          <Link href="/receipts" className="hc-link text-[13px]">
+            Receipts
+          </Link>
+          .
+        </p>
+      </RevealSection>
+
       <RevealSection id="mcp">
         <div className="border-t border-hairline pt-10">
           <div className="grid gap-8 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
@@ -285,9 +335,10 @@ export function LandingPage({
                 Test your own agent from your IDE.
               </h2>
               <p className="mt-3 max-w-xl text-sm leading-6 text-ink-2">
-                Add the HushCanary MCP server to Cursor, Claude Code, Codex, or Windsurf. Run the
-                same deterministic 5+5 judge, read the <span className="font-mono">rules.py</span>{" "}
-                digest, and fetch the confidential receipt without leaving your editor.
+                Add the HushCanary MCP server to Cursor, Claude Code, Claude Desktop, Codex, or
+                Windsurf. Run the same deterministic 5+5 judge, read the{" "}
+                <span className="font-mono">rules.py</span> digest, and fetch the confidential
+                receipt without leaving your editor.
               </p>
               <div className="mt-4 flex flex-wrap gap-2">
                 {MCP_TOOLS.map((tool) => (
@@ -300,12 +351,13 @@ export function LandingPage({
                 ))}
               </div>
               <p className="mt-4 text-sm leading-6 text-ink-muted">
-                Run your IDE from the HushCanary repo root so{" "}
+                Run your editor or Claude Desktop from the HushCanary repo root so{" "}
                 <span className="font-mono">python -m app.mcp_server</span> resolves. On Windows
                 use <span className="font-mono">python</span> instead of{" "}
-                <span className="font-mono">python3</span>. Codex and Windsurf snippets are in{" "}
+                <span className="font-mono">python3</span>. Cursor, Claude Code, and Claude
+                Desktop config snippets are in{" "}
                 <a
-                  href="https://github.com/drizzy765/HushCanary#mcp-server"
+                  href="https://github.com/drizzy765/HushCanary#mcp-server-quickstart"
                   target="_blank"
                   rel="noreferrer"
                   className="hc-link"

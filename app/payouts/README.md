@@ -7,7 +7,9 @@
   `MOCK PAYOUT — NO REAL FUNDS` and `is_real_money: false`; no network, no money.
   It is selected only through the factory and refused when `APP_ENV=production`.
 - `near.py` — the future product rail (NEAR Confidential Intents). It conforms to the
-  adapter interface but is not configured in this build; Gate 2 is deferred.
+  adapter interface but is not configured in this build; Gate 2's mainnet proof was
+  recorded on 26 Dec 2026 (`docs/evidence/phase2/summary.json`) and the live app rail
+  stays owner-gated.
 
 Swapping to live NEAR (including USDC/USDT on BSC) is an adapter/config change:
 `PAYOUT_RAIL=near` plus the live implementation, without changing flow or schema.

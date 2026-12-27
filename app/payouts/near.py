@@ -1,7 +1,8 @@
 """NEAR Confidential Intents payout adapter — live rail, not configured yet.
 
-Gate 2 is deferred. This adapter conforms to the payout interface so a later
-swap only needs this file and PAYOUT_RAIL=near; it never moves money now.
+Gate 2 proof was recorded on 26 Dec 2026 (see docs/evidence/phase2/summary.json).
+This adapter conforms to the payout interface so a later swap only needs this file
+and PAYOUT_RAIL=near; it never moves money now.
 """
 from __future__ import annotations
 
