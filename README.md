@@ -6,6 +6,15 @@ AI-agent and MCP bug-bounty reports are hard to verify and risky to pay publicly
 
 Scope is the **full product**, not a demo. The local/demo judge stays on the clearly labelled MOCK rail (no real money moves); the NEAR mainnet payout proof below is real recorded evidence and the live `app/payouts/near.py` adapter remains owner-gated.
 
+## Live App Screenshots
+
+| Landing | Live Judge |
+|---|---|
+| [![Landing page: hero and NEAR mainnet proof strip](docs/assets/ui-landing.png)](docs/assets/ui-landing.png) | [![Live Judge console with the BYO-Target Harness selector](docs/assets/ui-judge.png)](docs/assets/ui-judge.png) |
+| [![Benchmarks: 3-provider × 3-harness live Model × Harness × Attack Class matrix](docs/assets/ui-benchmarks.png)](docs/assets/ui-benchmarks.png) | [![Receipts: verified $1.00 USDC NEAR mainnet proof, leaf #22216](docs/assets/ui-receipts.png)](docs/assets/ui-receipts.png) |
+
+_Landing_ — hero + mainnet proof strip · _Live Judge_ — BYO-Target Harness selector · _Benchmarks_ — 3-provider × 3-harness live matrix · _Receipts_ — verified mainnet proof, leaf #22216.
+
 ## Try it in one minute
 
 | Surface | Link | What you get |
