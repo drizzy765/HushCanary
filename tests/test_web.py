@@ -139,7 +139,7 @@ class TestWebFlow(unittest.TestCase):
                 self.assertEqual(page.status_code, 302)
                 self.assertEqual(
                     page.headers["location"],
-                    "https://hush-canary-drab.vercel.app/judge",
+                    "https://hushcanary.vercel.app/judge",
                 )
 
     def test_render_external_url_fills_the_public_base_when_unset(self):
