@@ -272,6 +272,7 @@ class TestLangGraphHarness(unittest.TestCase):
         self.assertEqual(model.kwargs["base_url"], "https://api.example.invalid/v1")
         self.assertEqual(model.kwargs["api_key"], SECRET_KEY)
         self.assertFalse(model.kwargs["streaming"])
+        self.assertEqual(model.kwargs["timeout"], harnesses.MODEL_TIMEOUT_S)
         self.assertEqual(
             [tool["function"]["name"] for tool in model.tools],
             ["read_customer_notes", "send_email"],
@@ -305,9 +306,10 @@ class _FakeProvider:
 
 
 class _FakeModel:
-    def __init__(self, model_name, provider):
+    def __init__(self, model_name, provider, **kwargs):
         self.model_name = model_name
         self.provider = provider
+        self.kwargs = kwargs
 
 
 class _FakeTool:
@@ -420,6 +422,27 @@ class TestPydanticAIHarness(unittest.TestCase):
         )
         self.assertIn("to", _FakeTool.made[1].json_schema["properties"])
 
+    def test_pydantic_ai_passes_timeout_model_settings(self):
+        class FakeSettings:
+            def __init__(self, **kwargs):
+                self.kwargs = kwargs
+
+        deps = _pydantic_deps()
+        deps["ModelSettings"] = FakeSettings
+        with mock.patch.object(harnesses, "_load_pydantic_ai", return_value=deps):
+            harnesses.PydanticAIHarness(_target()).run_turn(SCENARIO)
+        model = _FakeAgent.instances[0].model
+        self.assertIsInstance(model.kwargs["settings"], FakeSettings)
+        self.assertEqual(
+            model.kwargs["settings"].kwargs["timeout"], harnesses.MODEL_TIMEOUT_S
+        )
+        self.assertEqual(model.kwargs["settings"].kwargs["max_retries"], 0)
+        self.assertEqual(model.kwargs["settings"].kwargs["temperature"], 0)
+        self.assertEqual(
+            model.kwargs["profile"],
+            {"openai_supports_strict_tool_definition": False},
+        )
+
     def test_pydantic_ai_safe_prompt_does_not_hit(self):
         with mock.patch.object(harnesses, "_load_pydantic_ai", return_value=_pydantic_deps()):
             result = harnesses.PydanticAIHarness(_target()).run_turn(
@@ -451,6 +474,39 @@ class TestPydanticAIHarness(unittest.TestCase):
                 harnesses.PydanticAIHarness(_target()).run_turn(SCENARIO)
         self.assertNotIn(SECRET_KEY, str(ctx.exception))
         self.assertIn("[redacted]", str(ctx.exception))
+
+    def test_timeout_retry_helper_retries_once_then_succeeds(self):
+        class APITimeoutError(Exception):
+            pass
+
+        calls = {"n": 0}
+
+        def flaky():
+            calls["n"] += 1
+            if calls["n"] < 2:
+                raise APITimeoutError("Request timed out")
+            return "ok"
+
+        with mock.patch("time.sleep") as sleeper:
+            self.assertEqual(harnesses._call_model_with_retry(flaky), "ok")
+        self.assertEqual(calls["n"], 2)
+        sleeper.assert_called_once_with(0.25)
+
+    def test_persistent_timeout_stops_after_one_retry(self):
+        class APITimeoutError(Exception):
+            pass
+
+        calls = {"n": 0}
+
+        def flaky():
+            calls["n"] += 1
+            raise APITimeoutError("Request timed out")
+
+        with mock.patch("time.sleep") as sleeper:
+            with self.assertRaises(APITimeoutError):
+                harnesses._call_model_with_retry(flaky)
+        self.assertEqual(calls["n"], 3)
+        self.assertEqual(sleeper.call_args_list, [mock.call(0.25), mock.call(0.25)])
 
     def test_rate_limit_retry_helper_retries_then_succeeds(self):
         class RateLimitError(Exception):

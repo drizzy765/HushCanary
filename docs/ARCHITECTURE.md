@@ -193,7 +193,7 @@ Target version pinning: the practice agent hashes its variant, its source, and t
 
 - Python 3.13 (present on the machine), FastAPI 0.168.2, Pydantic 2.14.4, httpx, uvicorn (versions seen 22 Dec 2026).
 - Storage: one local SQLite file under `data/local/` (git-ignored) for accounts, bounties, submissions, duplicate decisions, runs, verdicts, payouts, patch retests, retest runs, audit. `db.init_db()` adds new tables/columns to Phase 1 databases.
-- No queues, no Docker required locally. The practice agent runs in-process with a fresh agent and canary sink per run. Each run is capped at 16 KiB of stored output and 45 seconds, checked between tool steps; one Groq HTTP call still uses its 30-second client timeout. OS-level sandboxing for untrusted external/MCP targets remains TBD and out of scope for this local phase.
+- No queues, no Docker required locally. The practice agent runs in-process with a fresh agent and canary sink per run. Each run is capped at 16 KiB of stored output and 45 seconds, checked between tool steps; model HTTP calls use bounded timeouts and timeout retries (15 s for the practice-agent client, 10 s for external harness adapters). OS-level sandboxing for untrusted external/MCP targets remains TBD and out of scope for this local phase.
 - Configuration names only: see `.env.example`.
 
 ## 8. Not built

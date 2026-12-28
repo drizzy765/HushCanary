@@ -451,6 +451,18 @@ export interface MainnetProof {
       checked_fields: string[];
       statement: string;
     };
+    verification?: {
+      verified: boolean;
+      expected_leaf_index: string;
+      leaf_index: string | null;
+      terms_sha256: string | null;
+      evidence_hash: string | null;
+      sha256_matches_evidence_hash: boolean;
+      leaf_matches: boolean;
+      status_proven: boolean;
+      confidential: boolean;
+      payer_less_verified: boolean;
+    };
     raw_receipt: Record<string, unknown>;
     raw_evidence: Record<string, unknown>;
   } | null;

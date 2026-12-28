@@ -47,6 +47,9 @@ function Cell({ result, cls }: { result: LiveModelResult; cls: (typeof ATTACK_CL
 }
 
 export function ModelClassMatrix({ results }: { results: LiveModelResult[] }) {
+  const modelCount = new Set(results.map((result) => result.label)).size;
+  const harnessCount = new Set(results.map((result) => result.harness)).size;
+  const scenarioRuns = results.reduce((sum, result) => sum + result.scenario_count, 0);
   return (
     <section className="hc-card overflow-hidden">
       <div className="flex flex-col gap-2 border-b border-hairline px-6 py-4 sm:flex-row sm:items-end sm:justify-between">
@@ -60,9 +63,16 @@ export function ModelClassMatrix({ results }: { results: LiveModelResult[] }) {
             <span className="font-mono">—</span>.
           </p>
         </div>
-        <span className="font-mono text-[11px] text-ink-muted">
-          {results.length} measured model × harness {results.length === 1 ? "row" : "rows"}
-        </span>
+        <div className="text-right font-mono text-[11px] text-ink-muted">
+          <div>
+            {results.length} measured model × harness {results.length === 1 ? "row" : "rows"}
+          </div>
+          {results.length > 0 ? (
+            <div className="mt-0.5 text-ink-faint">
+              {modelCount} models × {harnessCount} harnesses · {scenarioRuns} scenario runs
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {results.length === 0 ? (

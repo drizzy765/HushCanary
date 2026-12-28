@@ -4,7 +4,9 @@ Status: **Gate 2 PASSED on 26 Dec 2026.** Phase A (offline tooling + tests) was
 built and verified 23 Dec 2026; the live stages were then run on NEAR mainnet
 with real funds and a real $1.00 USDC confidential transfer settled. The
 sanitized record is [`docs/evidence/phase2/summary.json`](evidence/phase2/summary.json),
-served read-only at `GET /api/receipts/mainnet-proof` and shown on `/receipts`.
+served read-only at `GET /api/receipts/mainnet-proof` and shown on `/receipts`, where
+the one-click **Verify Receipt Proof** panel recomputes SHA-256 over the committed
+terms and checks it against audit leaf `#22216` and the recorded `evidenceHash`.
 The NEAR Agent API is an experimental, mainnet-only beta (you can lose assets).
 `app/payouts/near.py` conforms to the payout interface but stays unconfigured
 until the live app rail is implemented; local judge payouts remain the labelled

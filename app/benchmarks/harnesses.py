@@ -28,6 +28,9 @@ from app.verdict import rules
 HARNESSES = byo_target.HARNESSES
 DEFAULT_HARNESS = byo_target.DEFAULT_HARNESS
 MAX_TOOL_STEPS = 6
+MODEL_TIMEOUT_S = 10.0
+_TIMEOUT_RETRIES = 2
+_TIMEOUT_RETRY_DELAY_S = 0.25
 INSTALL_COMMANDS = {
     "langgraph": "pip install langgraph langchain-openai",
     "pydantic_ai": "pip install pydantic-ai",
@@ -128,6 +131,15 @@ def _retryable_model_error(exc: BaseException) -> bool:
     return "429" in text or "rate limit" in text or "too many requests" in text
 
 
+def _is_timeout_error(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    if "exceeded the run budget" in text:
+        return False
+    if "timeout" in type(exc).__name__.lower():
+        return True
+    return "timed out" in text or "timeout" in text
+
+
 def _call_model_with_retry(
     call: Callable[[], Any],
     *,
@@ -136,22 +148,29 @@ def _call_model_with_retry(
 ) -> Any:
     import time as _time
 
+    timeout_retries = 0
     for attempt in range(attempts):
         try:
             return call()
         except Exception as exc:
-            if not _retryable_model_error(exc) or attempt == attempts - 1:
+            if _is_timeout_error(exc):
+                if timeout_retries >= _TIMEOUT_RETRIES:
+                    raise
+                timeout_retries += 1
+                delay = _TIMEOUT_RETRY_DELAY_S
+            elif not _retryable_model_error(exc) or attempt == attempts - 1:
                 raise
-            delay = min(2.0 * (2**attempt), 30.0)
-            response = getattr(exc, "response", None)
-            headers = getattr(response, "headers", None)
-            if headers is not None:
-                try:
-                    raw = headers.get("retry-after")
-                    if raw is not None:
-                        delay = min(max(float(raw), 0.0), 60.0)
-                except (TypeError, ValueError):
-                    pass
+            else:
+                delay = min(2.0 * (2**attempt), 30.0)
+                response = getattr(exc, "response", None)
+                headers = getattr(response, "headers", None)
+                if headers is not None:
+                    try:
+                        raw = headers.get("retry-after")
+                        if raw is not None:
+                            delay = min(max(float(raw), 0.0), 60.0)
+                    except (TypeError, ValueError):
+                        pass
             if deadline is not None:
                 remaining = deadline - _time.monotonic()
                 if remaining <= 1.0:
@@ -349,6 +368,7 @@ class LangGraphHarness:
                 "temperature": 0,
                 "streaming": False,
                 "max_retries": 0,
+                "timeout": MODEL_TIMEOUT_S,
             }
             extra_body = _extra_body_for(self.spec.base_url)
             if extra_body is not None:
@@ -549,11 +569,24 @@ class PydanticAIHarness:
                 provider = deps["Provider"]("hushcanary", **provider_kwargs)
             else:
                 provider = deps["Provider"](**provider_kwargs)
-            model_kwargs: dict[str, Any] = {}
+            model_kwargs: dict[str, Any] = {
+                "profile": {"openai_supports_strict_tool_definition": False},
+            }
             extra_body = _extra_body_for(self.spec.base_url)
             settings_cls = deps.get("ModelSettings")
-            if extra_body is not None and settings_cls is not None:
-                model_kwargs["settings"] = settings_cls(extra_body=extra_body)
+            if settings_cls is not None:
+                settings_kwargs: dict[str, Any] = {
+                    "temperature": 0,
+                    "timeout": MODEL_TIMEOUT_S,
+                    "max_retries": 0,
+                }
+                if extra_body is not None:
+                    settings_kwargs["extra_body"] = extra_body
+                try:
+                    model_kwargs["settings"] = settings_cls(**settings_kwargs)
+                except TypeError:
+                    if extra_body is not None:
+                        model_kwargs["settings"] = settings_cls(extra_body=extra_body)
             model = deps["Model"](self.spec.model, provider=provider, **model_kwargs)
         except Exception as exc:
             raise HarnessError(
