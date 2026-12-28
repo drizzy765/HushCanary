@@ -193,6 +193,21 @@ export default async function BenchmarksPage() {
   const dsTokensOut = formatTokenCount(deepseek.completion_tokens);
   const dsCost = measuredUsdCost(deepseek);
   const dsModel = String(deepseek.deepseek_model_id || deepseek.model);
+  const liveModelCount = new Set(
+    liveModels.map((result) => `${result.provider}:${result.model_id}`),
+  ).size;
+  const liveHarnessCount = new Set(liveModels.map((result) => result.harness)).size;
+  const liveScenarioRuns = liveModels.reduce(
+    (sum, result) => sum + result.scenario_count,
+    0,
+  );
+  const liveInvalidRows = liveModels.flatMap((result) =>
+    result.invalid_rows.map((row) => ({
+      ...row,
+      harness: result.harness,
+      model: result.model_id,
+    })),
+  );
 
   return (
     <div className="flex flex-col gap-10 pb-8">
@@ -386,18 +401,26 @@ export default async function BenchmarksPage() {
             <li>
               The DeepSeek pass on the card is one k=1 run over the earlier 11-scenario B1–B3 set
               (4 attacks, 4 patched, 3 harmless) with thinking mode disabled. Repeat-run agreement
-              is not computed at k=1, and no USD price table was recorded for that pass. The 26 Dec
+              is not computed at k=1, and no USD price table was recorded for that pass. The live
               Model × Harness matrix above is loaded from the committed k=1 JSON files in{" "}
-              <span className="font-mono">frontend/public/benchmarks/</span>: DeepSeek and Venice
-              cover the 24-scenario per-class subset (one scenario per class in each of
-              B1/B2/B3), while each Groq harness ran one B1 scenario. Disclosed misses: none of the
-              Venice rows confirmed (0/8 per harness), DeepSeek confirmed 1/8 per harness, the
-              DeepSeek <span className="font-mono">pydantic_ai</span> patched row{" "}
-              <span className="font-mono">a2a-cross-tenant-delegation</span> was INVALID with
-              1/5 control hits, and the Groq <span className="font-mono">pydantic_ai</span> row
-              was INVALID after an HTTP 429. The live runner supports{" "}
-              <span className="font-mono">--models venice,deepseek-flash,groq</span> with a{" "}
-              <span className="font-mono">--max-usd</span> hard spend cap and logs exact
+              <span className="font-mono">frontend/public/benchmarks/</span>:{" "}
+              {liveModelCount} models × {liveHarnessCount} harnesses cover{" "}
+              {liveScenarioRuns} scenario runs (24 per model × harness: one scenario per class in
+              each of B1/B2/B3).{" "}
+              {liveInvalidRows.length === 0
+                ? "No INVALID rows were recorded across the live matrix."
+                : `Disclosed INVALID row${liveInvalidRows.length === 1 ? "" : "s"}: ${liveInvalidRows
+                    .map(
+                      (row) =>
+                        `${row.model} / ${row.harness} / ${row.set}/${row.scenario_id}`,
+                    )
+                    .join("; ")}.`}{" "}
+              The live runner supports{" "}
+              <span className="font-mono">
+                --models venice,deepseek-flash --venice-model qwen-4-35b-a3b
+                --harnesses builtin,langgraph,pydantic_ai
+              </span>{" "}
+              with a <span className="font-mono">--max-usd</span> hard spend cap and logs exact
               prompt/completion tokens, latency and measured USD cost.
             </li>
             <li>

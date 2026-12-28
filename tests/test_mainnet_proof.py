@@ -53,6 +53,16 @@ class TestMainnetProofLoader(unittest.TestCase):
             proof["receipt"]["correlation_id"],
             "op_9-pQROl03EWG00O2dirTFTQQfGjZRvA92UnX2MM-7YY",
         )
+        verification = proof["verification"]
+        self.assertTrue(verification["verified"])
+        self.assertEqual(verification["expected_leaf_index"], "22216")
+        self.assertEqual(verification["leaf_index"], "22216")
+        self.assertTrue(verification["leaf_matches"])
+        self.assertEqual(verification["terms_sha256"], proof["receipt"]["evidence_hash"])
+        self.assertTrue(verification["sha256_matches_evidence_hash"])
+        self.assertTrue(verification["status_proven"])
+        self.assertTrue(verification["confidential"])
+        self.assertTrue(verification["payer_less_verified"])
 
     def test_receipt_is_payer_less(self):
         proof = mainnet_proof.load_mainnet_proof()["proof"]
@@ -114,6 +124,23 @@ class TestMainnetProofLoader(unittest.TestCase):
         self.assertTrue(payer_less["keys_in_terms"])
         self.assertIn("terms.owner_account", payer_less["forbidden_fields"])
 
+    def test_tampered_terms_fail_the_sha256_proof_check(self):
+        data = json.loads(SUMMARY.read_text(encoding="utf-8"))
+        audit = data["transfer"]["receipt"]["receipt"]
+        audit["terms"] = audit["terms"].replace('"reference":"hc-phase2-proof"', '"reference":"tampered"')
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "tampered-terms.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            verification = mainnet_proof.load_mainnet_proof(path)["proof"]["verification"]
+        self.assertFalse(verification["verified"])
+        self.assertFalse(verification["sha256_matches_evidence_hash"])
+        self.assertNotEqual(verification["terms_sha256"], verification["evidence_hash"])
+        # Remaining anchors still match; only the SHA-256 check fails.
+        self.assertTrue(verification["leaf_matches"])
+        self.assertTrue(verification["status_proven"])
+        self.assertTrue(verification["confidential"])
+        self.assertTrue(verification["payer_less_verified"])
+
     def test_frontend_public_evidence_copy_matches_the_source_of_truth(self):
         mirror = ROOT / "frontend" / "public" / "evidence" / "phase2-summary.json"
         self.assertTrue(mirror.is_file())
@@ -136,6 +163,7 @@ class TestMainnetProofEndpoint(unittest.TestCase):
         self.assertEqual(proof["receipt"]["leaf_index"], "22216")
         self.assertEqual(proof["receipt"]["status"], "PROVEN")
         self.assertTrue(proof["payer_less"]["verified"])
+        self.assertTrue(proof["verification"]["verified"])
         self.assertNotIn("api_key", json.dumps(data).lower())
 
     def test_endpoint_returns_unavailable_when_evidence_is_absent(self):

@@ -8,6 +8,7 @@ is absent or malformed the loader degrades to ``available: false``.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -16,6 +17,7 @@ from typing import Any
 from app import config
 
 EVIDENCE_RELPATH = "docs/evidence/phase2/summary.json"
+EXPECTED_LEAF_INDEX = "22216"
 
 _FORBIDDEN_KEY_MARKERS = (
     "payer",
@@ -102,6 +104,42 @@ def _payer_less_check(details: dict[str, Any], terms: dict[str, Any]) -> dict[st
     }
 
 
+def _verify_receipt_proof(
+    *,
+    audit_receipt: dict[str, Any],
+    evidence_hash: str | None,
+    receipt: dict[str, Any],
+    details: dict[str, Any],
+    payer_less: dict[str, Any],
+) -> dict[str, Any]:
+    """Recompute SHA-256 over the committed receipt terms and check Gate 2 anchors."""
+    raw_terms = audit_receipt.get("terms")
+    terms_sha256 = (
+        hashlib.sha256(raw_terms.encode("utf-8")).hexdigest()
+        if isinstance(raw_terms, str)
+        else None
+    )
+    leaf_index = audit_receipt.get("leaf_index")
+    leaf_text = str(leaf_index) if leaf_index is not None else None
+    checks = {
+        "sha256_matches_evidence_hash": bool(
+            terms_sha256 and evidence_hash and terms_sha256 == evidence_hash
+        ),
+        "leaf_matches": leaf_text == EXPECTED_LEAF_INDEX,
+        "status_proven": receipt.get("status") == "PROVEN",
+        "confidential": details.get("confidential") is True,
+        "payer_less_verified": payer_less.get("verified") is True,
+    }
+    return {
+        "verified": all(checks.values()),
+        "expected_leaf_index": EXPECTED_LEAF_INDEX,
+        "leaf_index": leaf_text,
+        "terms_sha256": terms_sha256,
+        "evidence_hash": evidence_hash,
+        **checks,
+    }
+
+
 def _unavailable(reason: str, path: Path | None = None) -> dict[str, Any]:
     return {
         "available": False,
@@ -160,6 +198,7 @@ def load_mainnet_proof(path: Path | None = None) -> dict[str, Any]:
     settled_at = details.get("settled_at")
     intent_hash = details.get("intent_hash")
     deposit_tx = deposit.get("tx_hash")
+    payer_less = _payer_less_check(details, terms)
 
     proof = {
         "gate": data.get("gate"),
@@ -205,7 +244,14 @@ def load_mainnet_proof(path: Path | None = None) -> dict[str, Any]:
             "evidence_hash": evidence_hash,
             "version": audit_receipt.get("version"),
         },
-        "payer_less": _payer_less_check(details, terms),
+        "payer_less": payer_less,
+        "verification": _verify_receipt_proof(
+            audit_receipt=audit_receipt,
+            evidence_hash=evidence_hash,
+            receipt=receipt,
+            details=details,
+            payer_less=payer_less,
+        ),
         "raw_receipt": copy.deepcopy(receipt),
         "raw_evidence": copy.deepcopy(data),
     }

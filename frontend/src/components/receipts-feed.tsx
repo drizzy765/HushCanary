@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AmbientBackdrop } from "@/components/ambient-backdrop";
 import { PageTop } from "@/components/app-shell";
 import { CopyButton } from "@/components/evidence-trace";
+import { ReceiptProofVerifier } from "@/components/receipt-proof-verifier";
 import { Badge } from "@/components/ui/badge";
 import {
   Collapsible,
@@ -256,6 +257,8 @@ export function ReceiptsFeed() {
           {refreshing ? "Refreshing…" : "Refresh"}
         </button>
       </div>
+
+      <ReceiptProofVerifier data={mainnetProof} />
 
       {mainnetProof?.proof ? <MainnetProofCard data={mainnetProof} /> : null}
 

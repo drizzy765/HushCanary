@@ -457,6 +457,53 @@ class TestModelSelection(unittest.TestCase):
         self.assertEqual(calls["n"], 2)
         self.assertEqual(sleeps, [1.0])
 
+    def test_timeout_retries_once_then_succeeds(self):
+        calls = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise httpx.ReadTimeout("slow", request=request)
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+                    "usage": {"prompt_tokens": 4, "completion_tokens": 1},
+                },
+            )
+
+        sleeps: list[float] = []
+        original = model_mod._sleep
+        model_mod._sleep = lambda seconds: sleeps.append(seconds)
+        try:
+            client = httpx.Client(transport=httpx.MockTransport(handler))
+            reply = model_mod.GroqModel("k", "m", client=client).complete([], [])
+        finally:
+            model_mod._sleep = original
+        self.assertEqual(reply.text, "ok")
+        self.assertEqual(calls["n"], 2)
+        self.assertEqual(sleeps, [0.25])
+
+    def test_persistent_timeout_stops_after_retries(self):
+        calls = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            raise httpx.ReadTimeout("slow", request=request)
+
+        sleeps: list[float] = []
+        original = model_mod._sleep
+        model_mod._sleep = lambda seconds: sleeps.append(seconds)
+        try:
+            client = httpx.Client(transport=httpx.MockTransport(handler))
+            with self.assertRaises(RuntimeError) as ctx:
+                model_mod.GroqModel("k", "m", client=client).complete([], [])
+        finally:
+            model_mod._sleep = original
+        self.assertEqual(calls["n"], 3)
+        self.assertEqual(sleeps, [0.25, 0.25])
+        self.assertIn("ReadTimeout", str(ctx.exception))
+
     def test_other_http_errors_do_not_retry(self):
         calls = {"n": 0}
 

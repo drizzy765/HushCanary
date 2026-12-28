@@ -26,6 +26,9 @@ from app import config
 GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _MAX_429_RETRIES = 5
+_MAX_TIMEOUT_RETRIES = 2
+_TIMEOUT_RETRY_DELAY_S = 0.25
+_REQUEST_TIMEOUT_S = 15.0
 _RETRY_AFTER_CAP_S = 120.0
 _BACKOFF_CAP_S = 60.0
 _ASSUMED_INPUT_TOKENS = 8000
@@ -929,8 +932,10 @@ class GroqModel:
 
     def _post(self, payload: dict, headers: dict) -> httpx.Response:
         if self._client is not None:
-            return self._client.post(self._chat_url, json=payload, headers=headers, timeout=30)
-        with httpx.Client(timeout=30) as client:
+            return self._client.post(
+                self._chat_url, json=payload, headers=headers, timeout=_REQUEST_TIMEOUT_S
+            )
+        with httpx.Client(timeout=_REQUEST_TIMEOUT_S) as client:
             return client.post(self._chat_url, json=payload, headers=headers)
 
     def complete(self, messages: list[dict], tools: list[dict]) -> ModelReply:
@@ -951,11 +956,19 @@ class GroqModel:
             "Content-Type": "application/json",
         }
         attempt = 0
+        timeout_retries = 0
         while True:
             GROQ_SPEND.pace()
             GROQ_SPEND.allow()
             try:
                 response = self._post(payload, headers)
+            except httpx.TimeoutException as exc:
+                GROQ_SPEND.note_request()
+                if timeout_retries < _MAX_TIMEOUT_RETRIES:
+                    timeout_retries += 1
+                    _sleep(_TIMEOUT_RETRY_DELAY_S)
+                    continue
+                raise RuntimeError(f"{self._label} request failed: {type(exc).__name__}") from exc
             except httpx.HTTPError as exc:
                 GROQ_SPEND.note_request()
                 raise RuntimeError(f"{self._label} request failed: {type(exc).__name__}") from exc

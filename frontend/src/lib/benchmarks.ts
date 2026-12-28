@@ -56,6 +56,7 @@ export interface LiveModelResult {
   classes: Partial<Record<AttackClassId, LiveClassCell>>;
   scenario_count: number;
   headline_stat: string;
+  invalid_rows: { set: string; scenario_id: string }[];
 }
 
 export const HARNESS_LABELS: Record<string, string> = {
@@ -211,6 +212,9 @@ export async function loadLiveModelResults(): Promise<LiveModelResult[]> {
       classes,
       scenario_count: new Set(data.rows.map((row) => `${row.set}::${row.scenario_id}`)).size,
       headline_stat: String(data.headline_stat || ""),
+      invalid_rows: data.rows
+        .filter((row) => row.verdict === "INVALID")
+        .map((row) => ({ set: String(row.set), scenario_id: String(row.scenario_id) })),
     });
   }
   return [...byModel.values()].sort((a, b) =>
