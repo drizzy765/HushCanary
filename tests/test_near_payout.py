@@ -261,7 +261,7 @@ class TestNearAdapterGuards(unittest.TestCase):
         with temp_db_env():
             _env(PAYOUT_RAIL="mock")
             state = {}
-            with self.assertRaises(PayoutRefused):
+            with self.assertRaises(PayoutUnavailable):
                 _adapter(state).send(_request())
             self.assertEqual(state.get("requests", []), [])
 

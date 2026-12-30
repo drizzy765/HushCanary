@@ -77,8 +77,8 @@ class NearAdapter:
                 "the NEAR payout rail is disabled when APP_ENV=demo"
             )
         if config.payout_rail() != "near":
-            raise PayoutRefused(
-                "the NEAR payout rail requires PAYOUT_RAIL=near"
+            raise PayoutUnavailable(
+                "the NEAR payout rail is not selected; set PAYOUT_RAIL=near"
             )
         values = {
             "NEAR_INTENTS_AGENT_API_KEY": config.near_intents_agent_api_key(),
