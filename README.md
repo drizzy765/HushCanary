@@ -4,7 +4,7 @@
 
 AI-agent and MCP bug-bounty reports are hard to verify and risky to pay publicly; HushCanary reproduces them with code-decided 5-attack + 5-control suites across eight OWASP-tagged classes, pays confirmed finders through a confidential NEAR Intents transfer, and never names the payer on the receipt.
 
-Scope is the **full product**. The local/demo judge stays on the clearly labelled MOCK rail (no real money moves). The live NEAR adapter (`app/payouts/near.py`) is implemented and tested against mocked HTTP only, and is off by default. The `$1.00` mainnet proof below was a separate scripted transfer between two wallets I controlled — not an end-to-end app payout.
+The local/demo judge stays on the clearly labelled MOCK rail (no real money moves). The live NEAR adapter (`app/payouts/near.py`) is implemented and tested against mocked HTTP only, and is off by default. The `$1.00` mainnet proof below was a separate scripted transfer between two wallets I controlled — not an end-to-end app payout.
 
 ## Live App Screenshots
 
