@@ -29,7 +29,21 @@
     <option value="{{ claim }}"{% if claim == 'canary_leak' %} selected{% endif %}>{{ claim }}</option>
     {% endfor %}
   </select>
+  <label for="payout_address">Payout address (demo) — optional</label>
+  <input type="text" id="payout_address" name="payout_address" maxlength="80" value="{{ demo_payout_address }}" autocomplete="off" spellcheck="false">
+  <p class="muted">This is a demo address only. Do not enter a real wallet address: public receipts show only a masked value (for example <code>demo…near</code>).</p>
   <button type="submit">Run live test</button>
 </form>
+<div class="card">
+  <h2>How a finder gets paid</h2>
+  <p>On this public judge, payouts use the clearly labelled <span class="badge test">{{ payout_rail }}</span> rail — no real money moves.</p>
+  <ol>
+    <li>The bounty owner funds a capped wallet for the bounty.</li>
+    <li>The finder submits a reproduced attack and a payout address.</li>
+    <li>Code confirms the attack (5 attacks, 5 controls).</li>
+    <li>On a real rail, a confidential NEAR Intents transfer is sent to the finder's wallet.</li>
+    <li>The receipt records the payment without naming the payer. See <a href="/receipts">/receipts</a>.</li>
+  </ol>
+</div>
 <p class="muted">Expected: a few seconds on the offline deterministic practice model. Cost: $0. Model: {{ model_name }}.</p>
 {% endblock %}

@@ -25,6 +25,19 @@ const MCP_TOOLS = [
   "hushcanary_evaluate_byo",
 ];
 
+const FAQ = [
+  {
+    question: "How does a finder get paid?",
+    answer:
+      "A bounty owner funds a capped wallet for the bounty. The finder submits an attack and a payout address. Code reruns the attack five times plus five harmless controls and confirms it only when the rule passes. On a confirmed verdict the live rail sends a confidential NEAR Intents transfer to the finder's NEAR account, and the receipt records the payment without naming the payer. One funded agent can pay many recipients because the owner's signed policy allows up to 256 destinations; each new recipient is added by an owner-signed policy update. The live rail is off by default, needs owner approval per payout, is capped at 1 USDC, and has a total budget.",
+  },
+  {
+    question: "Why doesn't the demo pay real money?",
+    answer:
+      "The public demo runs the vulnerable practice agent offline so anyone can try the judge without risking a live treasury. Every demo receipt is labelled MOCK PAYOUT — NO REAL FUNDS and shows a masked demo destination, never a real wallet. The NEAR adapter is implemented and tested against mocked HTTP only; it refuses to start when APP_ENV=demo, and the public judge and MCP paths always use the mock rail. The $1.00 mainnet proof on /receipts was a separate scripted transfer between two wallets I controlled, not an end-to-end app payout.",
+  },
+];
+
 const MCP_CONFIG = `{
   "mcpServers": {
     "hushcanary": {
@@ -323,6 +336,28 @@ export function LandingPage({
             Receipts
           </Link>
           .
+        </p>
+      </RevealSection>
+
+      <RevealSection id="faq">
+        <p className="hc-eyebrow">Questions</p>
+        <h2 className="hc-section-title mt-3">How payment works</h2>
+        <div className="mt-8 grid gap-4 md:grid-cols-2">
+          {FAQ.map((item) => (
+            <div
+              key={item.question}
+              className="rounded-evidence border border-hairline bg-pane p-5"
+            >
+              <h3 className="text-[16px] font-semibold tracking-[-0.02em] text-ink">
+                {item.question}
+              </h3>
+              <p className="mt-2 text-sm leading-6 text-ink-2">{item.answer}</p>
+            </div>
+          ))}
+        </div>
+        <p className="mt-4 text-[13px] leading-6 text-ink-muted">
+          See the <Link href="/receipts" className="hc-link text-[13px]">receipts ledger</Link>{" "}
+          for the recorded mainnet proof.
         </p>
       </RevealSection>
 

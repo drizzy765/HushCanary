@@ -302,6 +302,49 @@ def near_intents_agent_api_url() -> str | None:
     return _get("NEAR_INTENTS_AGENT_API_URL")
 
 
+def near_payout_agent_id() -> str | None:
+    return _get("NEAR_PAYOUT_AGENT_ID")
+
+
+def near_payout_grant_token() -> str | None:
+    return _get("NEAR_PAYOUT_GRANT_TOKEN")
+
+
+def near_payout_asset_id() -> str | None:
+    return _get("NEAR_PAYOUT_ASSET_ID")
+
+
+def near_payout_total_budget_atomic() -> int | None:
+    raw = _get("NEAR_PAYOUT_TOTAL_BUDGET_ATOMIC")
+    if raw is None:
+        return None
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+def near_payout_max_atomic() -> int | None:
+    raw = _get("NEAR_PAYOUT_MAX_ATOMIC")
+    if raw is None:
+        return None
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+def near_payout_poll_timeout_s() -> float:
+    raw = _get("NEAR_PAYOUT_POLL_TIMEOUT_S", "120") or "120"
+    try:
+        value = float(raw)
+    except ValueError:
+        return 120.0
+    return value if value > 0 else 120.0
+
+
 def missing(names: list[str]) -> list[str]:
     """Return the names from `names` that are unset. Prints nothing."""
     return [n for n in names if not os.environ.get(n)]

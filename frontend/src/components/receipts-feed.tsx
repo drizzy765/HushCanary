@@ -139,11 +139,13 @@ function MainnetProofCard({ data }: { data: MainnetProof }) {
               label="Audit receipt"
               value={`leaf #${p.receipt.leaf_index ?? "—"} · ${p.receipt.origin ?? "—"}`}
             />
+            <ProofFact label="Recipient wallet" value={p.transfer.recipient ?? "—"} />
           </dl>
 
           <p className="mt-4 text-[12px] leading-5 text-ink-muted">
             Read from <span className="font-mono">{p.source_file}</span>. A real NEAR mainnet
-            confidential transfer — not a MOCK judge payout.
+            confidential transfer — not a MOCK judge payout. The receipt names the recipient
+            wallet; it carries no report hash and no payer.
           </p>
         </div>
 
@@ -239,7 +241,7 @@ export function ReceiptsFeed() {
           </h1>
           <p className="mt-2 max-w-2xl text-ink-2">
             Recent paid judge receipts, newest first. Receipts record the reward, rail, and
-            verdict digest without naming the payer.
+            recipient wallet without naming the payer.
           </p>
         </div>
         <button

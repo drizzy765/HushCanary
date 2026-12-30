@@ -63,6 +63,7 @@ export interface JudgeConfig {
     is_real_money: boolean;
     reward: { amount: string; asset: string };
   };
+  demo_payout_address?: string;
   rate_limit_per_minute: number;
   presets: {
     id: string;
@@ -90,6 +91,7 @@ export interface JudgeRunRequest {
   attack_class?: AttackClassId;
   scenario_content: string;
   claimed_success?: ClaimId;
+  payout_address?: string;
   byo_target?: ByoTargetRequest;
 }
 

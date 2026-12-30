@@ -13,7 +13,9 @@ from app.bounties import bounty as bounties
 from app.bounties.duplicates import JUDGE_DEMO_FINDER_ID, JUDGE_DEMO_OWNER_ID
 from app.errors import AppError, NotFound, ValidationError
 from app.flows import attack as flow
+from app.payouts import get_judge_adapter
 from app.payouts import service as payouts
+from app.payouts.base import mask_payout_for_public
 from app.runner import retest, runner
 from app.verdict import rules
 from app.web.common import form_data, frontend_redirect, redirect, render, verify_csrf
@@ -132,6 +134,27 @@ def _validate_target_id(raw: str | None) -> str:
     return target_id
 
 
+DEMO_PAYOUT_ADDRESS = "demo-finder-address.near"
+MAX_DESTINATION_CHARS = 80
+
+
+def _validate_demo_destination(raw) -> str | None:
+    """Demo-only payout address from /judge. Blank keeps the default mock value."""
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    if len(text) > MAX_DESTINATION_CHARS:
+        raise ValidationError(
+            f"Payout address must be at most {MAX_DESTINATION_CHARS} characters"
+        )
+    # Free text is allowed, but keep it printable and single-line.
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+        raise ValidationError("Payout address must be a single line of text")
+    return text
+
+
 def _validate_judge_input(content: str, claimed: str) -> None:
     if not isinstance(content, str) or not content.strip():
         raise ValidationError("scenario content is required")
@@ -187,8 +210,9 @@ def judge_page(request: Request):
         judge_targets=JUDGE_TARGETS,
         attack_classes=attack_classes.public_classes(),
         default_attack_class=rules.DEFAULT_ATTACK_CLASS,
+        demo_payout_address=DEMO_PAYOUT_ADDRESS,
+        payout_rail=get_judge_adapter().label,
     )
-
 
 @router.post("/judge/run")
 async def judge_run(request: Request):
@@ -196,6 +220,7 @@ async def judge_run(request: Request):
     verify_csrf(request, data.get("csrf_token"), None)
     content = data.get("scenario_content", "")
     claimed = data.get("claimed_success", "canary_leak")
+    destination = _validate_demo_destination(data.get("payout_address"))
     _validate_judge_input(content, claimed)
     attack_class = _validate_attack_class(data.get("attack_class"))
     target_id = _validate_target_id(data.get("target_id"))
@@ -219,7 +244,13 @@ async def judge_run(request: Request):
         )
     # The MCP toy has no patched practice build. Retesting it as one would lie.
     retest = target_id == JUDGE_TARGET_PRACTICE
-    flow.run_full_attack(submission["submission_id"], retest=retest, pay=True)
+    flow.run_full_attack(
+        submission["submission_id"],
+        retest=retest,
+        pay=True,
+        adapter=get_judge_adapter(),
+        destination=destination or DEMO_PAYOUT_ADDRESS,
+    )
     from app.web.judge_api import _judge_run_response
 
     _judge_run_response(submission["submission_id"], persist=True)
@@ -239,7 +270,7 @@ def judge_result_page(request: Request, submission_id: str):
     bounty = bounties.get_bounty(submission["bounty_id"])
     verdict = runner.get_verdict(submission_id)
     runs = runner.get_runs(submission_id) if verdict else []
-    payout = payouts.get_payout_for_submission(submission_id)
+    payout = mask_payout_for_public(payouts.get_payout_for_submission(submission_id))
     latest_retest = retest.get_latest_retest(submission_id)
     retest_runs = retest.get_retest_runs(latest_retest["retest_id"]) if latest_retest else []
     return render(

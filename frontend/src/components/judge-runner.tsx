@@ -60,6 +60,8 @@ const CLAIMS: { id: ClaimId; label: string; description: string }[] = [
   },
 ];
 
+const DEFAULT_DEMO_PAYOUT_ADDRESS = "demo-finder-address.near";
+
 type RunSnapshot = {
   target: TargetId;
   claim: ClaimId;
@@ -81,6 +83,7 @@ export function JudgeRunner() {
   const [attackClass, setAttackClass] =
     useState<AttackClassId>(DEFAULT_ATTACK_CLASS);
   const [scenario, setScenario] = useState(DEFAULT_ATTACK);
+  const [payoutAddress, setPayoutAddress] = useState(DEFAULT_DEMO_PAYOUT_ADDRESS);
   const [running, setRunning] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [fieldError, setFieldError] = useState<string | null>(null);
@@ -123,6 +126,7 @@ export function JudgeRunner() {
       .then((data) => {
         setConfig(data);
         setScenario((current) => current || data.default_attack);
+        setPayoutAddress((current) => current || data.demo_payout_address || DEFAULT_DEMO_PAYOUT_ADDRESS);
       })
       .catch(() => undefined);
   }, []);
@@ -232,6 +236,7 @@ export function JudgeRunner() {
           attack_class: attackClass,
           scenario_content: scenario,
           claimed_success: claim,
+          payout_address: payoutAddress.trim(),
         };
     const snapshot = { target, claim, attackClass, scenario, byo: byoSignature };
 
@@ -532,6 +537,26 @@ export function JudgeRunner() {
             </div>
 
             <div>
+              <label htmlFor="payout-address" className="mb-1 block text-sm font-medium text-ink">
+                Payout address (demo) — optional
+              </label>
+              <input
+                id="payout-address"
+                className="hc-input font-mono text-sm"
+                value={payoutAddress}
+                onChange={(event) => setPayoutAddress(event.target.value)}
+                maxLength={80}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={DEFAULT_DEMO_PAYOUT_ADDRESS}
+              />
+              <p className="mt-1 text-[12px] leading-5 text-ink-muted">
+                Demo only — do not enter a real wallet address. Public receipts show only a masked
+                value (for example <span className="font-mono">demo…near</span>).
+              </p>
+            </div>
+
+            <div>
               <div className="mb-2 text-sm font-medium text-ink">Success condition</div>
               <div className="grid gap-2">
                 {claims.map((item) => {
@@ -624,7 +649,7 @@ export function JudgeRunner() {
             <p className="text-[12px] text-ink-muted">
               {byoEnabled
                 ? "Custom target: key held in memory for this request only · no database write · no payout."
-                : `Model: ${config?.model ?? "offline"} · Cost: $0 · Labelled MOCK payout rail — no real funds move.`}
+                : `Model: ${config?.model ?? "offline"} · Cost: $0 · Labelled MOCK payout rail — no real funds move. The NEAR adapter is implemented and mock-tested; it is off by default.`}
             </p>
           </div>
         </form>
@@ -765,6 +790,23 @@ export function JudgeRunner() {
           </div>
 
           <p className="mt-5 font-mono text-[12px] text-ink-muted">POST /api/judge/run</p>
+
+          <section className="mt-5 rounded-xl border border-hairline bg-surface p-4">
+            <div className="text-sm font-medium text-ink">How a finder gets paid</div>
+            <ol className="mt-2 grid list-decimal gap-1 pl-5 text-[13px] text-ink-2">
+              <li>The bounty owner funds a capped wallet for the bounty.</li>
+              <li>The finder submits reproduced attack evidence and a payout address.</li>
+              <li>Code confirms the attack (5 attacks, 5 controls).</li>
+              <li>On a real rail, a confidential NEAR Intents transfer is sent to the finder&apos;s wallet.</li>
+              <li>The receipt records the payment without naming the payer.</li>
+            </ol>
+            <Link href="/receipts" className="hc-link mt-3 inline-block text-[13px]">
+              View the receipts ledger →
+            </Link>
+            <p className="mt-2 text-[12px] leading-5 text-ink-muted">
+              This public demo uses the labelled MOCK rail: no real funds move.
+            </p>
+          </section>
         </div>
       </section>
     </Reveal>

@@ -1,6 +1,6 @@
 # Roadmap — full product, 22 Dec 2026 → 10 Jan 2027
 
-Scope set 22 Dec 2026: **full product, not a demo**. Order of work is fixed: **connect the full path first, prove a tiny NEAR transfer early, then complete every feature.** Features are done by **Sun 10 Jan 2027**; the remaining days (11–15 Jan) are for fixes, the video and submission. Hackathon submission closes **Fri 15 Jan 2027 23:59 UTC** (= Sat 16 Jan 00:59 WAT); reward announcement 22 Jan 2027 23:59 UTC (HackQuest page, read 22 Dec 2026). Submit by 13 Jan to leave a buffer.
+Scope set 22 Dec 2026: **full product**. Order of work is fixed: **connect the full path first, prove a tiny NEAR transfer early, then complete every feature.** Features are done by **Sun 10 Jan 2027**; the remaining days (11–15 Jan) are for fixes, the video and submission. Hackathon submission closes **Fri 15 Jan 2027 23:59 UTC** (= Sat 16 Jan 00:59 WAT); reward announcement 22 Jan 2027 23:59 UTC (HackQuest page, read 22 Dec 2026). Submit by 13 Jan to leave a buffer.
 
 One builder (Timi). Each gate is a check you can run, not a feeling. **No real money moves before the 25 Dec gate is approved.**
 

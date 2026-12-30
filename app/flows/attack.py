@@ -25,6 +25,8 @@ def run_full_attack(
     retest: bool = True,
     pay: bool = True,
     adapter=None,
+    approved_by: str | None = None,
+    destination: str | None = None,
     agent_factory=None,
 ) -> dict:
     run_result = runner.run_submission(submission_id)
@@ -49,7 +51,22 @@ def run_full_attack(
 
     if verdict["result"] == rules.CONFIRMED:
         if pay:
-            payout = payouts.pay_submission(submission_id, adapter=adapter)
+            chosen_adapter = adapter
+            if chosen_adapter is None:
+                from app.payouts import get_adapter
+
+                chosen_adapter = get_adapter()
+            # A real-money rail is never paid automatically by a run: the bounty
+            # owner must trigger it with explicit approval (POST /api/payouts/{id}).
+            if chosen_adapter.is_real_money and not approved_by:
+                payout = None
+            else:
+                payout = payouts.pay_submission(
+                    submission_id,
+                    adapter=chosen_adapter,
+                    destination=destination,
+                    approved_by=approved_by,
+                )
         if retest and (not pay or (payout is not None and payout["status"] == "PAID")):
             retest_result = _latest_retest_with_runs(submission_id)
             if retest_result is None:

@@ -8,8 +8,9 @@ served read-only at `GET /api/receipts/mainnet-proof` and shown on `/receipts`, 
 the one-click **Verify Receipt Proof** panel recomputes SHA-256 over the committed
 terms and checks it against audit leaf `#22216` and the recorded `evidenceHash`.
 The NEAR Agent API is an experimental, mainnet-only beta (you can lose assets).
-`app/payouts/near.py` conforms to the payout interface but stays unconfigured
-until the live app rail is implemented; local judge payouts remain the labelled
+`app/payouts/near.py` is implemented and tested against mocked HTTP only, off by
+default (`PAYOUT_RAIL=near`, owner approval per payout, 1 USDC hard cap, total
+budget; refused when `APP_ENV=demo`); local judge payouts remain the labelled
 MOCK rail.
 
 Gate 2 passes only when we have: one recorded real confidential transfer, its

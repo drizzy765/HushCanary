@@ -550,6 +550,111 @@ class Phase2Flow:
             "asset_id": asset["asset_id"],
         }
 
+    def _lookup_correlation_id(self, agent_id: str, idempotency_key: str) -> str | None:
+        """Find the operation already admitted by an idempotency key (read only)."""
+        try:
+            listing = self.client.lookup_operation(agent_id, idempotency_key)
+        except AgentApiError:
+            return None
+        if not isinstance(listing, dict):
+            return None
+        data = listing.get("data")
+        if isinstance(data, list):
+            for item in data:
+                if isinstance(item, dict) and isinstance(item.get("correlation_id"), str):
+                    return item["correlation_id"]
+        retired = listing.get("retired")
+        if isinstance(retired, list):
+            for item in retired:
+                if isinstance(item, str) and item.startswith("op_"):
+                    return item
+        return None
+
+    def confidential_transfer(
+        self,
+        *,
+        agent_id: str,
+        grant_token: str,
+        asset_id: str,
+        amount: str,
+        recipient: str,
+        idempotency_key: str,
+        reference: str | None = None,
+        timeout_s: float = 120.0,
+    ) -> dict:
+        """Send one confidential transfer, poll it and fetch its receipt.
+
+        Reuses the caller's idempotency key for every attempt. If the POST loses
+        its response or polling times out, the operation admitted by that key is
+        looked up with ``GET /v1/agents/{agent_id}/operations`` instead of
+        sending a second transfer. A replay with the same key and body is used
+        only when the lookup has no record, as the API docs require.
+        """
+        validate_amount_atomic(amount)
+        if not agent_id or not grant_token:
+            raise GuardError("agent_id and grant_token are required")
+        self.client.register_secret(grant_token)
+
+        def _send() -> str:
+            response = self.client.transfer(
+                agent_id,
+                asset=asset_id,
+                amount=amount,
+                recipient=recipient,
+                grant_token=grant_token,
+                idempotency_key=idempotency_key,
+                reference=reference,
+            )
+            correlation_id = response.get("correlation_id") if isinstance(response, dict) else None
+            if not correlation_id:
+                raise NearPhaseError("transfer returned no correlation_id")
+            return correlation_id
+
+        try:
+            correlation_id = _send()
+        except AgentApiError as exc:
+            if exc.code not in {"network_error", "http_502", "http_503", "http_504"}:
+                raise
+            found = self._lookup_correlation_id(agent_id, idempotency_key)
+            correlation_id = found if found is not None else _send()
+
+        try:
+            status = self.client.wait_for_status(
+                correlation_id, timeout_s=timeout_s, sleep=self._sleep
+            )
+        except AgentApiError as exc:
+            if exc.code not in {"poll_timeout", "network_error"}:
+                raise
+            found = self._lookup_correlation_id(agent_id, idempotency_key)
+            if found is None:
+                raise NearPhaseError(
+                    f"transfer outcome unknown after {exc.code}; retry with the same idempotency key"
+                ) from None
+            correlation_id = found
+            status = self.client.wait_for_status(
+                correlation_id, timeout_s=timeout_s, sleep=self._sleep
+            )
+
+        result_status = status.get("status") if isinstance(status, dict) else None
+        failure_code = status.get("failure_code") if isinstance(status, dict) else None
+        if result_status != "SUCCESS":
+            raise NearPhaseError(
+                f"transfer did not settle: {failure_code or result_status}"
+            )
+
+        receipt = None
+        try:
+            receipt = self.client.get_receipt(agent_id, correlation_id)
+        except AgentApiError as exc:
+            if exc.code != "receipt_not_available":
+                raise
+            receipt = None
+        return {
+            "correlation_id": correlation_id,
+            "status": result_status,
+            "receipt": receipt,
+        }
+
     def transfer(self, *, amount: str, reference: str | None = "hc-phase2-proof") -> dict:
         self._require_live(spend=True)
         state = self.store.load()
@@ -567,50 +672,27 @@ class Phase2Flow:
         cap = self._max_atomic(required=True)
         policies.assert_within_cap(amount, cap, required=True)
         idem = self.store.idempotency_key("transfer")
-        response = self.client.transfer(
-            agent["agent_id"],
-            asset=asset["asset_id"],
+        outcome = self.confidential_transfer(
+            agent_id=agent["agent_id"],
+            grant_token=grant["token"],
+            asset_id=asset["asset_id"],
             amount=amount,
             recipient=recipient["wallet_account_id"],
-            grant_token=grant["token"],
             idempotency_key=idem,
             reference=reference,
         )
-        correlation_id = response.get("correlation_id")
-        if not correlation_id:
-            raise NearPhaseError("transfer returned no correlation_id")
+        correlation_id = outcome["correlation_id"]
+        receipt = outcome.get("receipt")
         record = {
             "correlation_id": correlation_id,
-            "status": response.get("status"),
+            "status": outcome["status"],
             "agent_id": agent["agent_id"],
             "recipient": recipient["wallet_account_id"],
             "asset_id": asset["asset_id"],
             "amount": amount,
             "idempotency_key": idem,
-            "receipt": None,
+            "receipt": receipt,
         }
-        state = self.store.load()
-        state["transfer"] = record
-        self.store.save(state)
-
-        status = self.client.wait_for_status(correlation_id, sleep=self._sleep)
-        record["status"] = status.get("status")
-        record["failure_code"] = status.get("failure_code")
-        if record["status"] != "SUCCESS":
-            state["transfer"] = record
-            self.store.save(state)
-            raise NearPhaseError(
-                f"transfer did not settle: {record.get('failure_code') or record['status']}"
-            )
-
-        receipt = None
-        try:
-            receipt = self.client.get_receipt(agent["agent_id"], correlation_id)
-        except AgentApiError as exc:
-            if exc.code != "receipt_not_available":
-                raise
-            receipt = None
-        record["receipt"] = receipt
         recipient_balances = self.client.get_balances(recipient["agent_id"])
         record["recipient_balance_raw"] = _balance_for(recipient_balances, asset["asset_id"])
         state = self.store.load()

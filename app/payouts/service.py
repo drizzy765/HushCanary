@@ -14,9 +14,15 @@ import sqlite3
 from app import config, db
 from app.audit import log as audit
 from app.bounties import duplicates
-from app.errors import AppError, Conflict, NotFound
+from app.errors import AppError, Conflict, Forbidden, NotFound
 from app.payouts import get_adapter
-from app.payouts.base import PayoutAdapter, PayoutError, PayoutRequest, PayoutUnavailable
+from app.payouts.base import (
+    PayoutAdapter,
+    PayoutError,
+    PayoutRefused,
+    PayoutRequest,
+    PayoutUnavailable,
+)
 
 FUNDED_STATES = ("TEST_HELD", "HELD")
 
@@ -116,11 +122,31 @@ def _refuse_demo_mock_unless_judge(adapter: PayoutAdapter, submission, bounty) -
         )
 
 
+def _require_owner_approval(
+    selected: PayoutAdapter,
+    bounty: sqlite3.Row,
+    approved_by: str | None,
+    destination: str | None,
+) -> None:
+    """A real-money payout needs the bounty owner's explicit approval per payout."""
+    if approved_by is not None and approved_by != bounty["owner_id"]:
+        raise Forbidden("only the bounty owner can approve a payout")
+    if not selected.is_real_money:
+        return
+    if not approved_by:
+        raise PayoutRefused(
+            "a real-money payout requires explicit owner approval for this payout"
+        )
+    if not destination:
+        raise PayoutRefused("a real-money payout requires a destination account")
+
+
 def pay_submission(
     submission_id: str,
     *,
     adapter: PayoutAdapter | None = None,
     destination: str | None = None,
+    approved_by: str | None = None,
     conn: sqlite3.Connection | None = None,
     db_path: str | None = None,
 ) -> dict:
@@ -160,6 +186,7 @@ def pay_submission(
             return {"kind": "duplicate"}
 
         _refuse_demo_mock_unless_judge(selected, submission, bounty)
+        _require_owner_approval(selected, bounty, approved_by, destination)
 
         chosen_destination = destination
         if chosen_destination is None and not selected.is_real_money:
@@ -194,6 +221,7 @@ def pay_submission(
         else:
             payout_id = existing["payout_id"]
             idempotency_key = existing["idempotency_key"]
+            keep_destination = chosen_destination if chosen_destination is not None else existing["destination"]
             c.execute(
                 "UPDATE payouts SET status = 'PENDING', rail = ?, label = ?, is_real_money = ?, "
                 "destination = ?, error = NULL, updated_at = ? WHERE payout_id = ?",
@@ -201,7 +229,7 @@ def pay_submission(
                     selected.rail,
                     selected.label,
                     1 if selected.is_real_money else 0,
-                    chosen_destination,
+                    keep_destination,
                     at,
                     payout_id,
                 ),
@@ -214,6 +242,7 @@ def pay_submission(
             asset=bounty["reward_asset"],
             destination=chosen_destination,
             idempotency_key=idempotency_key,
+            approved_by=approved_by,
         )
         return {"kind": "staged", "request": request, "payout_id": payout_id}
 
@@ -268,15 +297,27 @@ def pay_verdict(
     *,
     adapter: PayoutAdapter | None = None,
     destination: str | None = None,
+    approved_by: str | None = None,
+    requested_by: str | None = None,
     conn: sqlite3.Connection | None = None,
     db_path: str | None = None,
 ) -> dict:
     with db.connection(conn, db_path) as c:
         row = c.execute(
-            "SELECT submission_id FROM verdicts WHERE verdict_id = ?", (verdict_id,)
+            "SELECT s.submission_id, s.bounty_id, b.owner_id "
+            "FROM verdicts v JOIN submissions s ON s.submission_id = v.submission_id "
+            "JOIN bounties b ON b.bounty_id = s.bounty_id "
+            "WHERE v.verdict_id = ?",
+            (verdict_id,),
         ).fetchone()
     if row is None:
         raise NotFound("verdict not found")
+    if requested_by is not None and requested_by != row["owner_id"]:
+        raise Forbidden("only the bounty owner can trigger a payout")
     return pay_submission(
-        row["submission_id"], adapter=adapter, destination=destination, db_path=db_path
+        row["submission_id"],
+        adapter=adapter,
+        destination=destination,
+        approved_by=approved_by,
+        db_path=db_path,
     )

@@ -20,16 +20,29 @@
 <div class="card">
   <p><span class="badge test">{{ payout.label }}</span> {% if payout.is_real_money %}<span class="badge bad">REAL MONEY</span>{% endif %}</p>
   <p><strong>Status:</strong> {{ payout.status }} · <strong>Rail:</strong> {{ payout.rail }}</p>
-  <p><strong>Amount:</strong> {{ payout.amount }} {{ payout.asset }} · <strong>Destination:</strong> {{ payout.destination }}</p>
+  <p><strong>Amount:</strong> {{ payout.amount }} {{ payout.asset }} · <strong>Destination (masked):</strong> {{ payout.destination or '—' }}</p>
   <p><strong>Payout:</strong> <code>{{ payout.payout_id }}</code> · <strong>Reference:</strong> <code>{{ payout.provider_ref }}</code></p>
   <p><strong>Idempotency key:</strong> <code>{{ payout.idempotency_key }}</code></p>
   {% if payout.receipt %}
   <p><strong>Mock receipt:</strong> <code>{{ payout.receipt | tojson }}</code></p>
   {% endif %}
+  <p class="muted">Public receipts expose the destination, so only a masked value is shown. Never enter a real wallet address on this demo.</p>
 </div>
 {% else %}
 <div class="card"><p>Payout skipped — only a CONFIRMED verdict pays.</p></div>
 {% endif %}
+
+<div class="card">
+  <h2>How a finder gets paid</h2>
+  <ol>
+    <li>The bounty owner funds a capped wallet for the bounty.</li>
+    <li>The finder submits reproduced attack evidence and a payout address.</li>
+    <li>Code confirms the attack (5 attacks, 5 controls).</li>
+    <li>On a real rail, a confidential NEAR Intents transfer is sent to the finder's wallet.</li>
+    <li>The receipt records the payment without naming the payer — see <a href="/receipts">/receipts</a>.</li>
+  </ol>
+  <p class="muted">This public demo uses the labelled MOCK rail: no real funds move.</p>
+</div>
 
 <h2>Patched-agent retest</h2>
 {% if retest %}
