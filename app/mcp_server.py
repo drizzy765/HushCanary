@@ -302,7 +302,14 @@ def _run_judge(arguments: dict) -> dict:
             bounty["bounty_id"], judge_web.DEMO_FINDER_ID, payload, conn=conn
         )
     retest = target_id == judge_web.JUDGE_TARGET_PRACTICE
-    flow.run_full_attack(submission["submission_id"], retest=retest, pay=True)
+    from app.payouts import get_judge_adapter
+
+    flow.run_full_attack(
+        submission["submission_id"],
+        retest=retest,
+        pay=True,
+        adapter=get_judge_adapter(),
+    )
     response = judge_api._judge_run_response(submission["submission_id"], persist=True)
     return _text_result(_run_payload(response))
 

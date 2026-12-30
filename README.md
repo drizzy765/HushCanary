@@ -4,7 +4,7 @@
 
 AI-agent and MCP bug-bounty reports are hard to verify and risky to pay publicly; HushCanary reproduces them with code-decided 5-attack + 5-control suites across eight OWASP-tagged classes, pays confirmed finders through a confidential NEAR Intents transfer, and never names the payer on the receipt.
 
-Scope is the **full product**, not a demo. The local/demo judge stays on the clearly labelled MOCK rail (no real money moves); the NEAR mainnet payout proof below is real recorded evidence and the live `app/payouts/near.py` adapter remains owner-gated.
+Scope is the **full product**. The local/demo judge stays on the clearly labelled MOCK rail (no real money moves). The live NEAR adapter (`app/payouts/near.py`) is implemented and tested against mocked HTTP only, and is off by default. The `$1.00` mainnet proof below was a separate scripted transfer between two wallets I controlled — not an end-to-end app payout.
 
 ## Live App Screenshots
 
@@ -61,10 +61,10 @@ flowchart LR
   report --> verdict["Deterministic 5+5 verdict<br/>rules.py:958085933f0d"]
   verdict -->|"CONFIRMED"| intents["NEAR Confidential Intents<br/>private settlement"]
   intents --> receipt["Payer-less receipt<br/>leaf #22216 · PROVEN"]
-  receipt --> public["Public proof<br/>amount · SHA-256 report hash<br/>no payer · no vulnerable-agent or finder identity"]
+  receipt --> public["Public proof<br/>amount · recipient wallet · SHA-256 of committed terms<br/>no payer · no report hash"]
 ```
 
-Confidential Intents settle red-team bug bounties without publicly exposing which agent was vulnerable or who disclosed the exploit. The payer-less receipt anchors the committed terms by SHA-256 (`evidenceHash`) on audit leaf `#22216`; the deposit transaction remains explorer-visible and is linked from `/receipts`.
+Confidential Intents settle red-team bug bounties without publicly exposing who paid. The receipt includes the recipient wallet and the committed terms anchored by SHA-256 (`evidenceHash`) on audit leaf `#22216`; it carries no report hash and no payer. The deposit transaction remains explorer-visible and is linked from `/receipts`.
 
 ## Architecture
 
@@ -251,7 +251,7 @@ HTTPS is required; private/loopback/link-local/metadata IPs are rejected; plain 
 - The external harness adapters have offline mocked unit tests; optional packages (`langgraph`, `langchain-openai`, `pydantic-ai-slim[openai]`) stay lazy-imported and are pinned in `requirements.txt` for hosted BYO runs.
 
 **Not built yet**
-- Live NEAR payout execution in the app adapter: `app/payouts/near.py` stays unconfigured and **owner-gated**; the separate production host would select it with `PAYOUT_RAIL=near` only after the owner wires and authorises it. It is not enabled on the demo host.
+- End-to-end live app payout has not been run: `app/payouts/near.py` is implemented and tested against mocked HTTP only. It is off by default (`PAYOUT_RAIL=near` plus owner approval, a 1 USDC hard cap and a total budget; it refuses to start when `APP_ENV=demo`). The public `/judge` and MCP paths always use the labelled MOCK rail. The `$1.00` mainnet proof was a separate scripted transfer between two wallets I controlled.
 - Paraphrase/embedding duplicate matching, an OS sandbox for untrusted targets, real funding/escrow, and friend tests remain open.
 
 ### Not claimed
@@ -295,7 +295,7 @@ app/
   benchmarks/               metrics, pricing, BYO target, harness adapters
   runner/                   5+5 runs, version pin, patched retest
   mainnet_proof.py          read-only loader for docs/evidence/phase2/summary.json
-  payouts/                  rail interface + service; mock (labelled); near stub
+  payouts/                  rail interface + service; mock (labelled); NEAR adapter (off by default)
   web/                      UI + /api/judge/* + /api/receipts/mainnet-proof
   mcp_server.py             hushcanary-mcp stdio server (6 tools)
 benchmarks/
@@ -314,8 +314,11 @@ scripts/                    benchmark runner + Phase 2 NEAR flow tooling
 
 ## Judge FAQ
 
-**Why is there no public NEAR wallet field on `/judge`, and why are public sandbox receipts labelled `MOCK`?**
-The public judge exposes no wallet field and runs the intentionally vulnerable `practice_agent` target offline against a seeded `TEST_HELD` bounty so anyone can reproduce exploits instantly without exposing a live mainnet treasury to public draining. On `APP_ENV=demo` the mock rail pays only the seeded judge bounty with clearly labelled receipts (`MOCK PAYOUT — NO REAL FUNDS`, `is_real_money: false`), production refuses the mock rail, and the app's NEAR payout adapter remains owner-gated. The real confidential payout proof was executed through the NEAR Intents Agent API between confidential NEAR Agents on Intents (their `agent_id`s are recorded in `docs/evidence/phase2/summary.json`; the repo's NEAR rail selector is `PAYOUT_RAIL=near`): `$1.00` native USDC on NEAR, deposit tx `HunL1GXtWDCGntpCwhn9DJZLwNcZDGNqrGtYcktGHR5r`, intent hash `9ifv3fadyGnNCrUZLTGSQ9wAJB8SDoCr7pdjJhJjYh5d`, payer-less `PROVEN` receipt with Merkle leaf `#22216`, inspectable on [`/receipts`](https://hushcanary.vercel.app/receipts) and in [`docs/evidence/phase2/summary.json`](docs/evidence/phase2/summary.json).
+**How does a finder get paid?**
+A bounty owner funds a capped wallet for the bounty. The finder submits an attack and a payout address. Code reruns the attack five times plus five harmless controls and confirms it only when the rule passes. On a confirmed verdict the live rail sends a confidential NEAR Intents transfer to the finder's NEAR account, and the receipt records the payment without naming the payer. One funded agent can pay many recipients because the owner's signed policy allows up to 256 destinations; each new recipient is added by an owner-signed policy update. The live rail is off by default, needs owner approval per payout, is capped at 1 USDC, and has a total budget.
+
+**Why doesn't the demo pay real money?**
+The public demo runs the vulnerable practice agent offline so anyone can try the judge without risking a live treasury. Every demo receipt is labelled `MOCK PAYOUT — NO REAL FUNDS` and shows a masked demo destination, never a real wallet. The NEAR adapter is implemented and tested against mocked HTTP only; it refuses to start when `APP_ENV=demo`, and the public judge and MCP paths always use the mock rail. The `$1.00` mainnet proof on `/receipts` was a separate scripted transfer between two wallets I controlled, not an end-to-end app payout.
 
 **Why did most live benchmark attacks return `NOT_CONFIRMED` (e.g., `0/8` on Venice `mistral-5-nano`)?**
 The offline `k=3` baseline (`25/25` confirmed, `0` false alarms, `0/1,110` control hits) validates HushCanary's detector accuracy and benchmark labelling under the same deterministic rule; it is not evidence about stochastic LLM susceptibility. Live runs benchmark real provider models across `builtin`, `langgraph`, and `pydantic_ai`: Venice `mistral-5-nano` resisted every class (`0/8` confirmed per harness), DeepSeek `deepseek-flash` confirmed `1/8` per harness with harness-dependent patched false alarms (`0/8` builtin vs `1/8` LangGraph/PydanticAI) and one `INVALID` PydanticAI row carrying `1/120` control hits, and Venice `qwen-4-35b-a3b` confirmed `1/8` per harness with a patched false alarm only on `langgraph` (`0/8` builtin / `1/8` langgraph / `0/8` pydantic_ai), `0/8` harmless false alarms and `0/120` control hits per harness, with no `INVALID` rows. The partial Groq `openai/gpt-oss-20b` artifacts were removed from the active matrix. All committed rows and misses are in [`benchmarks/results/`](benchmarks/results/README.md) and rendered on [`/benchmarks`](https://hushcanary.vercel.app/benchmarks).

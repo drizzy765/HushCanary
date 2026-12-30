@@ -75,7 +75,8 @@ export function ReceiptProofVerifier({ data }: { data: MainnetProof | null }) {
             the audit leaf&apos;s <span className="font-mono">evidenceHash</span> for mainnet NEAR
             Intents receipt <span className="font-mono">#{RECEIPT_LEAF_INDEX}</span>. The same click
             checks the PROVEN confidential settlement, the payer-less fields, and the
-            explorer-verifiable deposit transaction.
+            explorer-verifiable deposit transaction. The receipt records the recipient wallet and
+            carries no report hash.
           </p>
           <ul className="mt-4 space-y-1 font-mono text-[11px] text-ink-muted">
             <li>

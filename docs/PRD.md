@@ -1,6 +1,6 @@
 # PRD — HushCanary (full product)
 
-Status: scope set 22 Dec 2026 — **full product, not a demo**. This replaces the earlier "Version 1" demo scope.
+Status: scope set 22 Dec 2026 — **full product**. This replaces the earlier "Version 1" demo scope.
 **Implementation note 23 Dec 2026:** Gate 2 (live NEAR wallet setup and real transfer) is deferred. The local build now runs the full practice-agent action through a rail-agnostic payout interface using the clearly labelled `MOCK` rail; production refuses the mock rail. Real NEAR remains the product rail when Gate 2 resumes.
 Owner: Timi (solo builder). Companion docs: `ARCHITECTURE.md`, `THREAT_MODEL.md`, `PRIVACY.md`, `JUDGING.md`, `DEMO.md`, `ROADMAP.md`, `BENCHMARKS.md`, `TESTING.md`, `RESEARCH.md`.
 
@@ -33,7 +33,7 @@ Big AI vendors already pay for agent attacks and often do not publish advisories
 6. **Isolated test runs.** Runner executes the scenario **5 times** as an attack and **5 times** as a harmless control of the same shape, in a sandbox with no network egress except the canary sink, recording every tool call and output.
 7. **Automatic verdict (code only).** A deterministic checker reads the run logs and applies §4. No model judges.
 8. **Duplicate check.** If the same attack (or a near-duplicate) was already CONFIRMED for this target and pinned version, the submission is marked DUPLICATE and does not pay.
-9. **Payout.** On CONFIRMED and not duplicate: a transfer from the funded bounty with a stored receipt, idempotent per submission. In the current local build this uses the clearly labelled `MOCK` rail (no real money, local/dev only; production refuses it). The product rail is a real NEAR Confidential Intents transfer (`near.py`), deferred with Gate 2.
+9. **Payout.** On CONFIRMED and not duplicate: a transfer from the funded bounty with a stored receipt, idempotent per submission. In the current local build this uses the clearly labelled `MOCK` rail (no real money, local/dev only; production refuses it). The product rail is a real NEAR Confidential Intents transfer (`near.py`), implemented and tested against mocked HTTP only and off by default (`PAYOUT_RAIL=near`, owner approval per payout, 1 USDC cap, total budget; refused when `APP_ENV=demo`).
 10. **Patch retest.** After the owner patches, runner re-runs the same attack on the patched version and records BLOCKED or STILL_OPEN.
 11. **Audit log.** Every state change and decision is appended to an immutable, hash-chained log.
 

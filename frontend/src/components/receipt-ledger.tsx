@@ -69,7 +69,7 @@ export function ConfidentialReceiptLedger({
         ["Amount", `${payout.amount} ${payout.asset}`],
         ["Payer", "— not named"],
         ["Chain", "Simulated preview"],
-        ["Destination", payout.destination || "—"],
+        ["Destination (masked)", payout.destination || "—"],
         ["Payout ID", payout.payout_id],
         ["Reference", payout.provider_ref || receipt.reference || "—"],
         ["Idempotency key", payout.idempotency_key],
@@ -134,6 +134,7 @@ export function ConfidentialReceiptLedger({
           </div>
           <p className="mt-3 text-[12px] text-ink-muted">
             Deposits and withdrawals on public chains stay visible; the receipt does not name who paid.
+            {mock ? " The demo destination is masked because receipts are public." : null}
           </p>
         </div>
       ) : (

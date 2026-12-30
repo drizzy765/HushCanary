@@ -11,7 +11,9 @@ from app.bounties import bounty as bounties
 from app.bounties import duplicates
 from app.errors import NotFound, Unauthorized, ValidationError
 from app.flows import attack as flow
+from app.payouts import get_adapter
 from app.payouts import service as payouts
+from app.payouts.base import mask_payout_for_public
 from app.runner import retest as retests
 from app.runner import runner
 from app.web.common import (
@@ -79,15 +81,40 @@ async def api_run_submission(request: Request, submission_id: str):
     accounts.require_role(session["account"], "finder")
     data = await json_or_form(request)
     verify_csrf(request, csrf_supplied(request, data), session)
-    bounties.get_submission_for_finder(submission_id, session["account"]["account_id"])
-    result = flow.run_full_attack(submission_id, retest=False, pay=True)
+    account_id = session["account"]["account_id"]
+    bounties.get_submission_for_finder(submission_id, account_id)
+    submission = bounties.get_submission(submission_id)
+    bounty = bounties.get_bounty(submission["bounty_id"])
+    adapter = get_adapter()
+    result = flow.run_full_attack(
+        submission_id, retest=False, pay=True, adapter=adapter
+    )
+    payout = result["payout"]
+    # A real-money rail is never paid automatically by a finder's run: only the
+    # bounty owner can trigger it, with explicit approval, via POST /api/payouts/{id}.
+    if (
+        adapter.is_real_money
+        and payout is None
+        and result["verdict"] is not None
+        and result["verdict"]["result"] == "CONFIRMED"
+        and not result.get("duplicate")
+        and account_id == bounty["owner_id"]
+    ):
+        destination = data.get("destination")
+        payout = payouts.pay_submission(
+            submission_id,
+            adapter=adapter,
+            destination=destination if isinstance(destination, str) and destination else None,
+            approved_by=account_id,
+        )
     return {
         "verdict": result["verdict"],
         "runs": result["runs"],
-        "payout": result["payout"],
+        "payout": payout,
         "duplicate": result.get("duplicate"),
         "existing": result["existing"],
     }
+
 
 
 @router.get("/submissions/{submission_id}/duplicate")
@@ -122,7 +149,7 @@ def api_get_verdict(request: Request, submission_id: str):
             "status": submission["status"],
             "verdict": verdict,
             "runs": runs,
-            "payout": payout,
+            "payout": mask_payout_for_public(payout),
             "retest": latest_retest,
         }
     if account["role"] == "owner":
@@ -132,7 +159,7 @@ def api_get_verdict(request: Request, submission_id: str):
                 "submission_id": submission_id,
                 "status": submission["status"],
                 "verdict": verdict,
-                "payout": payout,
+                "payout": mask_payout_for_public(payout),
                 "retest": latest_retest,
             }
     raise NotFound("submission not found")
@@ -158,7 +185,16 @@ async def api_pay_verdict(request: Request, verdict_id: str):
     session = _session(request)
     data = await json_or_form(request)
     verify_csrf(request, csrf_supplied(request, data), session)
-    receipt = payouts.pay_verdict(verdict_id)
+    account_id = session["account"]["account_id"]
+    destination = data.get("destination")
+    if destination is not None and not isinstance(destination, str):
+        raise ValidationError("destination must be a string")
+    receipt = payouts.pay_verdict(
+        verdict_id,
+        requested_by=account_id,
+        approved_by=account_id,
+        destination=destination or None,
+    )
     return {"payout": receipt}
 
 

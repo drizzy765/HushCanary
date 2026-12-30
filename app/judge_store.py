@@ -20,6 +20,7 @@ from typing import Any
 
 from app import config, db
 from app.bounties.duplicates import JUDGE_DEMO_FINDER_ID
+from app.payouts.base import mask_payout_for_public
 from app.verdict import rules
 
 logger = logging.getLogger(__name__)
@@ -241,7 +242,7 @@ def _scrub_snapshot(response: dict) -> dict:
         "submission": _pick(response.get("submission"), _SUBMISSION_PUBLIC_KEYS),
         "verdict": _pick(response.get("verdict"), _VERDICT_PUBLIC_KEYS),
         "runs": [_pick(run, _RUN_PUBLIC_KEYS) for run in (response.get("runs") or [])],
-        "payout": _pick(response.get("payout"), _PAYOUT_PUBLIC_KEYS),
+        "payout": _pick(mask_payout_for_public(response.get("payout")), _PAYOUT_PUBLIC_KEYS),
         "retest": public_retest,
         "retest_skipped_reason": response.get("retest_skipped_reason"),
         "duplicate": None,

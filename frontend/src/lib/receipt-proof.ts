@@ -179,7 +179,7 @@ export async function verifyReceiptProof(
   const checks: ReceiptProofCheck[] = [
     {
       id: "sha256",
-      label: "SHA-256 report hash matches audit evidenceHash",
+      label: "SHA-256 of committed receipt terms matches audit evidenceHash",
       detail: computedHash
         ? `SHA-256(committed terms) = ${computedHash}`
         : "No committed terms payload was found to hash.",

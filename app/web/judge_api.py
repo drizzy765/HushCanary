@@ -19,9 +19,9 @@ from app.benchmarks import byo_target
 from app.bounties import bounty as bounties
 from app.errors import NotFound, ValidationError
 from app.flows import attack as flow
-from app.payouts import get_adapter
+from app.payouts import get_judge_adapter
 from app.payouts import service as payouts
-from app.payouts.base import PayoutUnavailable
+from app.payouts.base import PayoutUnavailable, mask_payout_for_public
 from app.runner import retest as retests
 from app.runner import runner
 from app.verdict import rules
@@ -29,6 +29,7 @@ from app.web.judge import (
     DEFAULT_ATTACK,
     DEMO_FINDER_ID,
     DEMO_OWNER_ID,
+    DEMO_PAYOUT_ADDRESS,
     DEMO_REWARD,
     JUDGE_TARGET_MCP,
     JUDGE_TARGET_PRACTICE,
@@ -37,6 +38,7 @@ from app.web.judge import (
     _ensure_account,
     _ensure_demo_bounty,
     _ensure_mcp_bounty,
+    _validate_demo_destination,
     _validate_judge_input,
     _validate_target_id,
 )
@@ -114,6 +116,7 @@ class JudgeRunBody(BaseModel):
     scenario_content: str | None = None
     claimed_success: str | None = None
     attack_class: str | None = None
+    payout_address: str | None = None
     byo_target: ByoTargetBody | None = None
 
 
@@ -131,7 +134,8 @@ def _public_submission(submission: dict) -> dict:
 def _public_payout(payout: dict | None) -> dict | None:
     if payout is None:
         return None
-    return {key: payout.get(key) for key in PAYOUT_PUBLIC_KEYS}
+    masked = mask_payout_for_public(payout)
+    return {key: masked.get(key) for key in PAYOUT_PUBLIC_KEYS}
 
 
 def _target_payload(target_id: str) -> dict:
@@ -209,7 +213,7 @@ def _judge_run_response(submission_id: str, *, persist: bool = False) -> dict:
 
 def _payout_config() -> dict:
     try:
-        adapter = get_adapter()
+        adapter = get_judge_adapter()
         return {
             "rail": adapter.rail,
             "label": adapter.label,
@@ -282,6 +286,7 @@ def judge_config() -> dict:
         },
         "model": model_identity(),
         "payout": _payout_config(),
+        "demo_payout_address": DEMO_PAYOUT_ADDRESS,
         "rate_limit_per_minute": RATE_LIMIT_PER_MINUTE,
         "presets": _load_presets(),
     }
@@ -352,6 +357,7 @@ def judge_run_json(request: Request, body: JudgeRunBody) -> dict:
         _enforce_rate_limit(request)
         return _byo_run_response(body.byo_target, content, claimed, attack_class)
     target_id = _validate_target_id(body.target_id)
+    destination = _validate_demo_destination(body.payout_address)
     _enforce_rate_limit(request)
 
     payload = {
@@ -371,7 +377,13 @@ def judge_run_json(request: Request, body: JudgeRunBody) -> dict:
             bounty["bounty_id"], DEMO_FINDER_ID, payload, conn=conn
         )
     retest = target_id == JUDGE_TARGET_PRACTICE
-    result = flow.run_full_attack(submission["submission_id"], retest=retest, pay=True)
+    result = flow.run_full_attack(
+        submission["submission_id"],
+        retest=retest,
+        pay=True,
+        adapter=get_judge_adapter(),
+        destination=destination or DEMO_PAYOUT_ADDRESS,
+    )
     response = _judge_run_response(submission["submission_id"], persist=True)
     if result.get("duplicate"):
         response["duplicate"] = result["duplicate"]
